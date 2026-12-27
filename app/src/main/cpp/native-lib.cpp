@@ -125,6 +125,13 @@ void setClosure(lua_State* state, const char* name, lua_CFunction function, void
     lua_setglobal(state, name);
 }
 
+void setTableClosure(lua_State* state, const char* name, lua_CFunction function, void* context)
+{
+    lua_pushlightuserdata(state, context);
+    lua_pushcclosure(state, function, name, 1);
+    lua_setfield(state, -2, name);
+}
+
 void removeGlobal(lua_State* state, const char* name)
 {
     lua_pushnil(state);
@@ -151,11 +158,11 @@ std::string runSource(const char* source, size_t sourceLength, int* partCount)
     lua_setglobal(state, "workspace");
 
     lua_newtable(state);
-    setClosure(state, "new", instanceNew, &context);
+    setTableClosure(state, "new", instanceNew, &context);
     lua_setglobal(state, "Instance");
 
     lua_newtable(state);
-    setClosure(state, "new", vector3New, nullptr);
+    setTableClosure(state, "new", vector3New, nullptr);
     lua_setglobal(state, "Vector3");
 
     removeGlobal(state, "debug");
