@@ -44,7 +44,7 @@ jobs:
           ctest --test-dir build/engine-tests --output-on-failure
 
       - name: Build debug APK
-        run: gradle :app:assembleDebug --no-daemon
+        run: gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
 
       - name: Upload debug APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -52,3 +52,37 @@ jobs:
           name: luau-playground-android-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Upload APKs for device smoke tests
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-smoke-apks
+          path: app/build/outputs/apk/
+          if-no-files-found: error
+
+  device-smoke:
+    needs: build
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [21, 35]
+    steps:
+      - name: Download APKs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-smoke-apks
+          path: smoke-apks
+
+      - name: Install and run on Android ${{ matrix.api-level }}
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ matrix.api-level }}
+          target: default
+          arch: x86_64
+          emulator-options: -no-window -no-audio -no-boot-anim
+          script: |
+            adb install smoke-apks/debug/app-debug.apk
+            adb install smoke-apks/androidTest/debug/app-debug-androidTest.apk
+            adb shell am instrument -w -r \
+              org.devartaqua.luauplayground.test/androidx.test.runner.AndroidJUnitRunner

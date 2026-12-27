@@ -15,6 +15,8 @@ final class ProjectStore {
     private static final String PREFERENCES = "playground";
     private static final String PROJECTS_KEY = "projects";
     private static final String ACTIVE_KEY = "active_project";
+    private static final String DRAFT_KEY = "recovery_draft";
+    private static final String DRAFT_PROJECT_KEY = "recovery_project";
     private final SharedPreferences preferences;
     private final LinkedHashMap<String, String> scripts = new LinkedHashMap<>();
     private String activeName;
@@ -60,6 +62,10 @@ final class ProjectStore {
         return scripts.get(activeName);
     }
 
+    String getScript(String name) {
+        return scripts.get(name);
+    }
+
     void saveActiveScript(String script) {
         scripts.put(activeName, script);
         persist();
@@ -78,6 +84,41 @@ final class ProjectStore {
         activeName = name;
         persist();
         return name;
+    }
+
+    String duplicateActive(String requestedName) {
+        return create(requestedName, getActiveScript());
+    }
+
+    String deleteActive(String defaultScript) {
+        scripts.remove(activeName);
+        if (scripts.isEmpty()) {
+            scripts.put("Example", defaultScript);
+        }
+        activeName = scripts.keySet().iterator().next();
+        persist();
+        return activeName;
+    }
+
+    void saveRecoveryDraft(String script) {
+        preferences.edit()
+                .putString(DRAFT_KEY, script)
+                .putString(DRAFT_PROJECT_KEY, activeName)
+                .apply();
+    }
+
+    String recoverableDraft() {
+        String draft = preferences.getString(DRAFT_KEY, null);
+        String draftProject = preferences.getString(DRAFT_PROJECT_KEY, null);
+        if (activeName != null && activeName.equals(draftProject)
+                && draft != null && !draft.equals(getActiveScript())) {
+            return draft;
+        }
+        return null;
+    }
+
+    void clearRecoveryDraft() {
+        preferences.edit().remove(DRAFT_KEY).remove(DRAFT_PROJECT_KEY).apply();
     }
 
     String renameActive(String requestedName) {

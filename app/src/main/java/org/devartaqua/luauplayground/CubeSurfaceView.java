@@ -6,6 +6,10 @@ import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 
 final class CubeSurfaceView extends GLSurfaceView {
+    interface PartSelectionListener {
+        void onSelected(int index);
+    }
+
     private final CubeRenderer renderer;
     private final ScaleGestureDetector scaleDetector;
     private float yaw = 0.72f;
@@ -13,6 +17,12 @@ final class CubeSurfaceView extends GLSurfaceView {
     private float distance = 12.0f;
     private float previousX;
     private float previousY;
+    private float downX;
+    private float downY;
+    private float targetX;
+    private float targetY;
+    private float targetZ;
+    private PartSelectionListener selectionListener;
 
     CubeSurfaceView(Context context) {
         super(context);
@@ -35,6 +45,45 @@ final class CubeSurfaceView extends GLSurfaceView {
 
     void setParts(float[] parts) {
         renderer.setParts(parts);
+        renderer.setSelectedIndex(-1);
+        frameAll();
+    }
+
+    void updateParts(float[] parts) {
+        renderer.setParts(parts);
+        requestRender();
+    }
+
+    int getPartCount() {
+        return renderer.getPartCount();
+    }
+
+    void setOnPartSelectionListener(PartSelectionListener listener) {
+        selectionListener = listener;
+    }
+
+    void setSelectedIndex(int index) {
+        renderer.setSelectedIndex(index);
+        requestRender();
+    }
+
+    void frameAll() {
+        float[] center = renderer.frameAll();
+        targetX = center[0];
+        targetY = center[1];
+        targetZ = center[2];
+        distance = center[3];
+        yaw = 0.72f;
+        pitch = 0.58f;
+        updateCamera();
+    }
+
+    void resetCamera() {
+        yaw = 0.72f;
+        pitch = 0.58f;
+        distance = 12.0f;
+        targetX = targetY = targetZ = 0;
+        renderer.resetCamera();
         requestRender();
     }
 
@@ -45,6 +94,8 @@ final class CubeSurfaceView extends GLSurfaceView {
             case MotionEvent.ACTION_DOWN:
                 previousX = event.getX();
                 previousY = event.getY();
+                downX = previousX;
+                downY = previousY;
                 return true;
             case MotionEvent.ACTION_POINTER_DOWN:
                 previousX = event.getX();
@@ -62,6 +113,14 @@ final class CubeSurfaceView extends GLSurfaceView {
                 }
                 return true;
             case MotionEvent.ACTION_UP:
+                if (Math.abs(event.getX() - downX) < 12
+                        && Math.abs(event.getY() - downY) < 12
+                        && selectionListener != null) {
+                    selectionListener.onSelected(renderer.pickPart(event.getX(), event.getY(),
+                            getWidth(), getHeight()));
+                }
+                performClick();
+                return true;
             case MotionEvent.ACTION_CANCEL:
                 performClick();
                 return true;
@@ -77,7 +136,7 @@ final class CubeSurfaceView extends GLSurfaceView {
     }
 
     private void updateCamera() {
-        renderer.setCamera(yaw, pitch, distance);
+        renderer.setCamera(yaw, pitch, distance, targetX, targetY, targetZ);
         requestRender();
     }
 }

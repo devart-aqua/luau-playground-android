@@ -1,0 +1,6 @@
+<resources>
+    <item name="script_editor" type="id" />
+    <item name="script_output" type="id" />
+    <item name="script_run" type="id" />
+    <item name="scene_view" type="id" />
+</resources>

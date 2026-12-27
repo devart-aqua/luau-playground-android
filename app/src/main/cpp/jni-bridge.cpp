@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <string>
+#include <vector>
 
 namespace
 {
@@ -15,7 +16,7 @@ std::string jsonNumber(float value)
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_org_devartaqua_luauplayground_LuauRunner_runNative(
-        JNIEnv* environment, jclass, jstring source)
+        JNIEnv* environment, jclass, jstring source, jintArray breakpointLines)
 {
     if (!source)
         return environment->NewStringUTF("Error: script is empty.");
@@ -24,8 +25,16 @@ Java_org_devartaqua_luauplayground_LuauRunner_runNative(
     if (!sourceChars)
         return nullptr;
 
-    const playground::RunResult result =
-            playground::runSource(sourceChars, environment->GetStringUTFLength(source));
+    std::vector<int> breakpoints;
+    if (breakpointLines)
+    {
+        const jsize count = environment->GetArrayLength(breakpointLines);
+        std::vector<jint> values(static_cast<size_t>(count));
+        environment->GetIntArrayRegion(breakpointLines, 0, count, values.data());
+        breakpoints.assign(values.begin(), values.end());
+    }
+    const playground::RunResult result = playground::runSource(
+            sourceChars, environment->GetStringUTFLength(source), breakpoints);
     environment->ReleaseStringUTFChars(source, sourceChars);
 
     std::string json = "{\"output\":\"";
@@ -42,7 +51,8 @@ Java_org_devartaqua_luauplayground_LuauRunner_runNative(
         else if (static_cast<unsigned char>(value) >= 0x20)
             json += value;
     }
-    json += "\",\"parts\":[";
+    json += "\",\"breakpointLine\":" + std::to_string(result.breakpointLine)
+            + ",\"parts\":[";
     for (size_t index = 0; index < result.parts.size(); ++index)
     {
         if (index != 0)
@@ -53,7 +63,10 @@ Java_org_devartaqua_luauplayground_LuauRunner_runNative(
                 + "],\"size\":[" + jsonNumber(part.size[0]) + ','
                 + jsonNumber(part.size[1]) + ',' + jsonNumber(part.size[2])
                 + "],\"color\":[" + jsonNumber(part.color[0]) + ','
-                + jsonNumber(part.color[1]) + ',' + jsonNumber(part.color[2]) + "]}";
+                + jsonNumber(part.color[1]) + ',' + jsonNumber(part.color[2])
+                + "],\"rotation\":[" + jsonNumber(part.rotation[0]) + ','
+                + jsonNumber(part.rotation[1]) + ',' + jsonNumber(part.rotation[2])
+                + "],\"shape\":" + std::to_string(part.shape) + "}";
     }
     json += "]}";
     return environment->NewStringUTF(json.c_str());

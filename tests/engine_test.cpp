@@ -31,6 +31,7 @@ void testSceneAndApi()
             "part.Position = position\n"
             "part.Size = Vector3.new(2, 3, 4)\n"
             "part.Color = Color3.fromRGB(255, 128, 0)\n"
+            "part.Shape = 'Ball'\n"
             "part.Parent = workspace\n"
             "assert(part:IsA('BasePart'))\n"
             "assert(#workspace:GetChildren() == 1)\n"
@@ -48,6 +49,7 @@ void testSceneAndApi()
     require(near(result.parts[0].color[0], 1)
             && near(result.parts[0].color[1], 128.0f / 255.0f)
             && near(result.parts[0].color[2], 0), "Color3 RGB values should reach the viewer");
+    require(result.parts[0].shape == 1, "Ball parts should select the sphere geometry");
 }
 
 void testParentingAndDestroy()
@@ -73,6 +75,36 @@ void testParentingAndDestroy()
     require(near(result.parts[0].position[0], 1)
             && near(result.parts[0].position[1], 2)
             && near(result.parts[0].position[2], 3), "nested part transforms should be preserved");
+
+    const char* rotated =
+            "local model = Instance.new('Model', workspace)\n"
+            "model.Pivot = CFrame.new(10, 0, 0) * CFrame.Angles(0, math.pi / 2, 0)\n"
+            "local part = Instance.new('Part', model)\n"
+            "part.Position = Vector3.new(2, 0, 0)\n";
+    result = playground::runSource(rotated, std::string(rotated).size());
+    require(result.parts.size() == 1, "parts in transformed models should be rendered");
+    require(near(result.parts[0].position[0], 10)
+            && near(result.parts[0].position[2], -2),
+            "parent rotation should transform child world position");
+    require(near(result.parts[0].rotation[1], 1.5708f),
+            "parent rotation should be passed to the viewer");
+    const char* wedge =
+            "local part = Instance.new('WedgePart', workspace)\n";
+    result = playground::runSource(wedge, std::string(wedge).size());
+    require(result.parts.size() == 1 && result.parts[0].shape == 2,
+            "WedgePart should select wedge geometry");
+
+    const char* cframePart =
+            "local part = Instance.new('Part')\n"
+            "part.CFrame = CFrame.new(3, 4, 5) * CFrame.Angles(0, math.pi / 2, 0)\n"
+            "part.Parent = workspace\n";
+    result = playground::runSource(cframePart, std::string(cframePart).size());
+    require(result.parts.size() == 1
+            && near(result.parts[0].position[0], 3)
+            && near(result.parts[0].position[1], 4)
+            && near(result.parts[0].position[2], 5)
+            && near(result.parts[0].rotation[1], 1.5708f),
+            "CFrame transform should be reflected in part scene data");
 }
 
 void testErrorsAndLimits()
@@ -81,6 +113,10 @@ void testErrorsAndLimits()
     playground::RunResult error = playground::runSource(broken, std::string(broken).size());
     require(error.output.find("expected-test-error") != std::string::npos,
             "runtime errors should be returned to the editor");
+    const char* lineError = "local value = 1\nerror('line-two-error')";
+    error = playground::runSource(lineError, std::string(lineError).size());
+    require(error.output.find("playground:2:") != std::string::npos,
+            "runtime errors should retain source line numbers");
 
     const char* infinite = "while true do end";
     playground::RunResult timeout =
@@ -92,6 +128,18 @@ void testErrorsAndLimits()
     playground::RunResult tooLarge = playground::runSource(oversized.data(), oversized.size());
     require(tooLarge.output.find("256 KiB limit") != std::string::npos,
             "oversized scripts should be rejected");
+
+    const char* breakpointScript =
+            "local part = Instance.new('Part')\n"
+            "part.Position = Vector3.new(2, 0, 0)\n"
+            "part.Parent = workspace\n"
+            "print('after breakpoint')\n";
+    playground::RunResult paused =
+            playground::runSource(breakpointScript, std::string(breakpointScript).size(), {4});
+    require(paused.breakpointLine == 4, "configured breakpoint should stop at its line");
+    require(paused.output.find("after breakpoint") == std::string::npos,
+            "script should pause before executing the breakpoint line");
+    require(paused.parts.size() == 1, "scene state should be inspectable while paused");
 }
 }
 

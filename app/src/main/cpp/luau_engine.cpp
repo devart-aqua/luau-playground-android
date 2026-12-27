@@ -25,7 +25,9 @@ struct RunContext
 {
     std::string output;
     std::vector<int> instances;
+    std::vector<int> breakpoints;
     int workspaceRef = LUA_NOREF;
+    int breakpointLine = 0;
     std::chrono::steady_clock::time_point deadline;
 };
 
@@ -191,6 +193,111 @@ int vectorToString(lua_State* state)
     return 1;
 }
 
+void rotateVector(const double rotation[3], const double input[3], double output[3])
+{
+    const double cx = std::cos(rotation[0]), sx = std::sin(rotation[0]);
+    const double cy = std::cos(rotation[1]), sy = std::sin(rotation[1]);
+    const double cz = std::cos(rotation[2]), sz = std::sin(rotation[2]);
+    const double x1 = input[0];
+    const double y1 = cx * input[1] - sx * input[2];
+    const double z1 = sx * input[1] + cx * input[2];
+    const double x2 = cy * x1 + sy * z1;
+    const double y2 = y1;
+    const double z2 = -sy * x1 + cy * z1;
+    output[0] = cz * x2 - sz * y2;
+    output[1] = sz * x2 + cz * y2;
+    output[2] = z2;
+}
+
+void rotationMatrix(const double rotation[3], double matrix[9])
+{
+    const double cx = std::cos(rotation[0]), sx = std::sin(rotation[0]);
+    const double cy = std::cos(rotation[1]), sy = std::sin(rotation[1]);
+    const double cz = std::cos(rotation[2]), sz = std::sin(rotation[2]);
+    matrix[0] = cz * cy;
+    matrix[1] = cz * sy * sx - sz * cx;
+    matrix[2] = cz * sy * cx + sz * sx;
+    matrix[3] = sz * cy;
+    matrix[4] = sz * sy * sx + cz * cx;
+    matrix[5] = sz * sy * cx - cz * sx;
+    matrix[6] = -sy;
+    matrix[7] = cy * sx;
+    matrix[8] = cy * cx;
+}
+
+void composeRotation(const double parent[3], const double local[3], double result[3])
+{
+    double a[9], b[9], c[9];
+    rotationMatrix(parent, a);
+    rotationMatrix(local, b);
+    for (int row = 0; row < 3; ++row)
+        for (int column = 0; column < 3; ++column)
+            c[row * 3 + column] = a[row * 3] * b[column]
+                    + a[row * 3 + 1] * b[3 + column]
+                    + a[row * 3 + 2] * b[6 + column];
+    result[1] = std::asin(std::clamp(-c[6], -1.0, 1.0));
+    if (std::fabs(std::cos(result[1])) > 1e-8)
+    {
+        result[0] = std::atan2(c[7], c[8]);
+        result[2] = std::atan2(c[3], c[0]);
+    }
+    else
+    {
+        result[0] = std::atan2(-c[5], c[4]);
+        result[2] = 0;
+    }
+}
+
+void pushCFrame(lua_State* state, double x, double y, double z,
+        double rx, double ry, double rz)
+{
+    lua_newtable(state);
+    pushVector(state, x, y, z);
+    lua_setfield(state, -2, "Position");
+    lua_pushnumber(state, x);
+    lua_setfield(state, -2, "X");
+    lua_pushnumber(state, y);
+    lua_setfield(state, -2, "Y");
+    lua_pushnumber(state, z);
+    lua_setfield(state, -2, "Z");
+    pushVector(state, rx, ry, rz);
+    lua_setfield(state, -2, "_Rotation");
+    luaL_getmetatable(state, "Playground.CFrame");
+    lua_setmetatable(state, -2);
+}
+
+int cframeMultiply(lua_State* state)
+{
+    const double ap[3] = {vectorComponent(state, 1, "X"),
+            vectorComponent(state, 1, "Y"), vectorComponent(state, 1, "Z")};
+    const double bp[3] = {vectorComponent(state, 2, "X"),
+            vectorComponent(state, 2, "Y"), vectorComponent(state, 2, "Z")};
+    double rotationA[3] = {}, rotationB[3] = {};
+    lua_getfield(state, 1, "_Rotation");
+    if (lua_istable(state, -1))
+    {
+        rotationA[0] = vectorComponent(state, -1, "X");
+        rotationA[1] = vectorComponent(state, -1, "Y");
+        rotationA[2] = vectorComponent(state, -1, "Z");
+    }
+    lua_pop(state, 1);
+    lua_getfield(state, 2, "_Rotation");
+    if (lua_istable(state, -1))
+    {
+        rotationB[0] = vectorComponent(state, -1, "X");
+        rotationB[1] = vectorComponent(state, -1, "Y");
+        rotationB[2] = vectorComponent(state, -1, "Z");
+    }
+    lua_pop(state, 1);
+    double rotated[3];
+    rotateVector(rotationA, bp, rotated);
+    double combinedRotation[3];
+    composeRotation(rotationA, rotationB, combinedRotation);
+    pushCFrame(state, ap[0] + rotated[0], ap[1] + rotated[1], ap[2] + rotated[2],
+            combinedRotation[0], combinedRotation[1], combinedRotation[2]);
+    return 1;
+}
+
 void pushClosure(lua_State* state, const char* name, lua_CFunction function, void* context)
 {
     lua_pushlightuserdata(state, context);
@@ -257,30 +364,17 @@ int cframeNew(lua_State* state)
         y = luaL_optnumber(state, 2, 0);
         z = luaL_optnumber(state, 3, 0);
     }
-    lua_newtable(state);
-    pushVector(state, x, y, z);
-    lua_setfield(state, -2, "Position");
-    lua_pushnumber(state, x);
-    lua_setfield(state, -2, "X");
-    lua_pushnumber(state, y);
-    lua_setfield(state, -2, "Y");
-    lua_pushnumber(state, z);
-    lua_setfield(state, -2, "Z");
+    const double rx = luaL_optnumber(state, 4, 0);
+    const double ry = luaL_optnumber(state, 5, 0);
+    const double rz = luaL_optnumber(state, 6, 0);
+    pushCFrame(state, x, y, z, rx, ry, rz);
     return 1;
 }
 
 int cframeAngles(lua_State* state)
 {
-    (void)state;
-    lua_newtable(state);
-    pushVector(state, 0, 0, 0);
-    lua_setfield(state, -2, "Position");
-    lua_pushnumber(state, 0);
-    lua_setfield(state, -2, "X");
-    lua_pushnumber(state, 0);
-    lua_setfield(state, -2, "Y");
-    lua_pushnumber(state, 0);
-    lua_setfield(state, -2, "Z");
+    pushCFrame(state, 0, 0, 0, luaL_optnumber(state, 1, 0),
+            luaL_optnumber(state, 2, 0), luaL_optnumber(state, 3, 0));
     return 1;
 }
 
@@ -395,13 +489,18 @@ int instanceNew(lua_State* state)
     setTableClosure(state, "Destroy", instanceDestroy, nullptr);
 
     const bool isPart = std::strcmp(className, "Part") == 0
-            || std::strcmp(className, "MeshPart") == 0;
+            || std::strcmp(className, "MeshPart") == 0
+            || std::strcmp(className, "WedgePart") == 0;
     if (isPart)
     {
         pushVector(state, 0, 0, 0);
         lua_setfield(state, -2, "Position");
         pushVector(state, 4, 1, 2);
         lua_setfield(state, -2, "Size");
+        pushVector(state, 0, 0, 0);
+        lua_setfield(state, -2, "Orientation");
+        lua_pushstring(state, "Block");
+        lua_setfield(state, -2, "Shape");
         lua_newtable(state);
         lua_pushnumber(state, 0.64);
         lua_setfield(state, -2, "R");
@@ -456,6 +555,137 @@ void readVector(lua_State* state, int tableIndex, const char* key, float* result
     lua_pop(state, 1);
 }
 
+struct Transform
+{
+    double position[3] = {};
+    double rotation[3] = {};
+};
+
+Transform compose(const Transform& parent, const Transform& local)
+{
+    Transform result;
+    double rotated[3];
+    rotateVector(parent.rotation, local.position, rotated);
+    for (int index = 0; index < 3; ++index)
+    {
+        result.position[index] = parent.position[index] + rotated[index];
+    }
+    composeRotation(parent.rotation, local.rotation, result.rotation);
+    return result;
+}
+
+Transform instanceTransform(lua_State* state, int instanceIndex)
+{
+    const int originalTop = lua_gettop(state);
+    Transform transform;
+    instanceIndex = lua_absindex(state, instanceIndex);
+    lua_getfield(state, instanceIndex, "CFrame");
+    if (lua_istable(state, -1))
+    {
+        transform.position[0] = vectorComponent(state, -1, "X");
+        transform.position[1] = vectorComponent(state, -1, "Y");
+        transform.position[2] = vectorComponent(state, -1, "Z");
+        lua_getfield(state, -1, "_Rotation");
+        if (lua_istable(state, -1))
+        {
+            for (int axis = 0; axis < 3; ++axis)
+                transform.rotation[axis] = vectorComponent(state, -1,
+                        axis == 0 ? "X" : axis == 1 ? "Y" : "Z");
+        }
+        lua_pop(state, 1);
+    }
+    else
+    {
+        lua_pop(state, 1);
+        const char* className = nullptr;
+        lua_getfield(state, instanceIndex, "ClassName");
+        className = lua_tostring(state, -1);
+        const bool isPart = className && (std::strcmp(className, "Part") == 0
+                || std::strcmp(className, "MeshPart") == 0
+                || std::strcmp(className, "WedgePart") == 0);
+        lua_pop(state, 1);
+        if (isPart)
+        {
+            float position[3];
+            float orientation[3];
+            readVector(state, instanceIndex, "Position", position, 0, 0, 0);
+            readVector(state, instanceIndex, "Orientation", orientation, 0, 0, 0);
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                transform.position[axis] = position[axis];
+                transform.rotation[axis] = orientation[axis] * 0.017453292519943295;
+            }
+        }
+        else
+        {
+            lua_getfield(state, instanceIndex, "Pivot");
+            if (lua_istable(state, -1))
+            {
+                transform.position[0] = vectorComponent(state, -1, "X");
+                transform.position[1] = vectorComponent(state, -1, "Y");
+                transform.position[2] = vectorComponent(state, -1, "Z");
+                lua_getfield(state, -1, "_Rotation");
+                if (lua_istable(state, -1))
+                {
+                    for (int axis = 0; axis < 3; ++axis)
+                        transform.rotation[axis] = vectorComponent(state, -1,
+                                axis == 0 ? "X" : axis == 1 ? "Y" : "Z");
+                }
+                lua_pop(state, 1);
+            }
+            lua_pop(state, 1);
+        }
+    }
+    lua_settop(state, originalTop);
+    return transform;
+}
+
+Transform worldTransform(lua_State* state, RunContext& context, int instanceIndex)
+{
+    std::vector<int> chain;
+    instanceIndex = lua_absindex(state, instanceIndex);
+    const int originalTop = lua_gettop(state);
+    lua_pushvalue(state, instanceIndex);
+    int current = lua_absindex(state, -1);
+    for (size_t depth = 0; depth <= context.instances.size(); ++depth)
+    {
+        bool cycle = false;
+        for (int reference : chain)
+        {
+            lua_getref(state, reference);
+            cycle = lua_rawequal(state, current, -1) != 0;
+            lua_pop(state, 1);
+            if (cycle)
+                break;
+        }
+        if (cycle)
+        {
+            lua_pop(state, 1);
+            break;
+        }
+        chain.push_back(lua_ref(state, current));
+        lua_getfield(state, current, "Parent");
+        lua_remove(state, current);
+        if (!lua_istable(state, -1))
+        {
+            lua_pop(state, 1);
+            break;
+        }
+        current = lua_absindex(state, -1);
+    }
+    lua_settop(state, originalTop);
+
+    Transform transform;
+    for (auto it = chain.rbegin(); it != chain.rend(); ++it)
+    {
+        lua_getref(state, *it);
+        transform = compose(transform, instanceTransform(state, -1));
+        lua_pop(state, 1);
+        lua_unref(state, *it);
+    }
+    return transform;
+}
+
 std::vector<ScenePart> collectScene(lua_State* state, RunContext& context)
 {
     std::vector<ScenePart> parts;
@@ -471,7 +701,8 @@ std::vector<ScenePart> collectScene(lua_State* state, RunContext& context)
         lua_getfield(state, instanceIndex, "ClassName");
         const char* className = lua_tostring(state, -1);
         const bool isPart = className && (std::strcmp(className, "Part") == 0
-                || std::strcmp(className, "MeshPart") == 0);
+                || std::strcmp(className, "MeshPart") == 0
+                || std::strcmp(className, "WedgePart") == 0);
         lua_pop(state, 1);
         lua_getfield(state, instanceIndex, "Destroyed");
         const bool destroyed = lua_toboolean(state, -1) != 0;
@@ -480,7 +711,12 @@ std::vector<ScenePart> collectScene(lua_State* state, RunContext& context)
         if (inWorkspace && isPart && !destroyed && parts.size() < 128)
         {
             ScenePart part{};
-            readVector(state, instanceIndex, "Position", part.position, 0, 0, 0);
+            const Transform transform = worldTransform(state, context, instanceIndex);
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                part.position[axis] = static_cast<float>(transform.position[axis]);
+                part.rotation[axis] = static_cast<float>(transform.rotation[axis]);
+            }
             readVector(state, instanceIndex, "Size", part.size, 4, 1, 2);
             lua_getfield(state, instanceIndex, "Color");
             if (lua_istable(state, -1))
@@ -496,6 +732,15 @@ std::vector<ScenePart> collectScene(lua_State* state, RunContext& context)
                 part.color[2] = 0.68f;
             }
             lua_pop(state, 1);
+            lua_getfield(state, instanceIndex, "Shape");
+            const char* shape = lua_tostring(state, -1);
+            if (className && std::strcmp(className, "WedgePart") == 0)
+                part.shape = 2;
+            else if (shape && std::strcmp(shape, "Ball") == 0)
+                part.shape = 1;
+            else
+                part.shape = 0;
+            lua_pop(state, 1);
             parts.push_back(part);
         }
         lua_pop(state, 1);
@@ -510,9 +755,20 @@ void executionInterrupt(lua_State* state, int)
     if (std::chrono::steady_clock::now() >= context->deadline)
         luaL_error(state, "execution time limit exceeded (2 seconds)");
 }
+
+void breakpointCallback(lua_State* state, lua_Debug* debug)
+{
+    if (debug)
+    {
+        auto* context = static_cast<RunContext*>(lua_callbacks(state)->userdata);
+        context->breakpointLine = debug->currentline;
+        luaL_error(state, "debugger breakpoint");
+    }
+}
 }
 
-RunResult runSource(const char* source, size_t sourceLength)
+RunResult runSource(const char* source, size_t sourceLength,
+        const std::vector<int>& breakpoints)
 {
     RunResult result;
     if (sourceLength > kMaxSourceBytes)
@@ -523,6 +779,7 @@ RunResult runSource(const char* source, size_t sourceLength)
 
     MemoryBudget memoryBudget;
     RunContext context;
+    context.breakpoints = breakpoints;
     context.deadline = std::chrono::steady_clock::now() + std::chrono::seconds(kMaxRunSeconds);
     lua_State* state = lua_newstate(limitedAllocator, &memoryBudget);
     if (!state)
@@ -556,6 +813,10 @@ RunResult runSource(const char* source, size_t sourceLength)
     setTableClosure(state, "__tostring", vectorToString, nullptr);
     lua_pop(state, 1);
 
+    luaL_newmetatable(state, "Playground.CFrame");
+    setTableClosure(state, "__mul", cframeMultiply, nullptr);
+    lua_pop(state, 1);
+
     lua_newtable(state);
     setTableClosure(state, "new", vectorNew, nullptr);
     pushVector(state, 0, 0, 0);
@@ -579,6 +840,7 @@ RunResult runSource(const char* source, size_t sourceLength)
     lua_newtable(state);
     setTableClosure(state, "new", cframeNew, nullptr);
     setTableClosure(state, "Angles", cframeAngles, nullptr);
+    setTableClosure(state, "fromOrientation", cframeAngles, nullptr);
     lua_setglobal(state, "CFrame");
 
     removeGlobal(state, "debug");
@@ -590,9 +852,13 @@ RunResult runSource(const char* source, size_t sourceLength)
     luaL_sandbox(state);
     lua_callbacks(state)->userdata = &context;
     lua_callbacks(state)->interrupt = executionInterrupt;
+    lua_callbacks(state)->debugbreak = breakpointCallback;
 
     size_t bytecodeLength = 0;
-    char* bytecode = luau_compile(source, sourceLength, nullptr, &bytecodeLength);
+    lua_CompileOptions compileOptions{};
+    compileOptions.optimizationLevel = 0;
+    compileOptions.debugLevel = 2;
+    char* bytecode = luau_compile(source, sourceLength, &compileOptions, &bytecodeLength);
     if (!bytecode)
     {
         result.output = "Error: Luau compilation failed.";
@@ -602,19 +868,37 @@ RunResult runSource(const char* source, size_t sourceLength)
 
     const int loadStatus = luau_load(state, "=playground", bytecode, bytecodeLength, 0);
     std::free(bytecode);
+    if (loadStatus == 0 && lua_isfunction(state, -1))
+    {
+        for (int line : context.breakpoints)
+        {
+            if (line > 0)
+                lua_breakpoint(state, -1, line, 1);
+        }
+    }
     int status = loadStatus;
     if (status == 0)
         status = lua_pcall(state, 0, 0, 0);
 
     if (status != 0)
     {
-        const char* error = lua_tostring(state, -1);
-        if (!context.output.empty() && context.output.back() != '\n')
-            appendOutput(context, "\n", 1);
-        appendOutput(context, error ? error : "Unknown Luau error",
-                error ? std::strlen(error) : 17);
+        if (context.breakpointLine > 0)
+        {
+            lua_settop(state, 0);
+            context.output += "Paused at breakpoint, line "
+                    + std::to_string(context.breakpointLine) + ".";
+        }
+        else
+        {
+            const char* error = lua_tostring(state, -1);
+            if (!context.output.empty() && context.output.back() != '\n')
+                appendOutput(context, "\n", 1);
+            appendOutput(context, error ? error : "Unknown Luau error",
+                    error ? std::strlen(error) : 17);
+        }
     }
 
+    result.breakpointLine = context.breakpointLine;
     result.output = std::move(context.output);
     result.parts = collectScene(state, context);
     lua_close(state);
