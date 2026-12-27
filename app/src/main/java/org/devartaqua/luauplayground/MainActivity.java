@@ -119,26 +119,26 @@ public final class MainActivity extends Activity {
             undoHistory.record(sourceEditor.getText().toString());
             beforeEdit = null;
         }
-
-        private void showRecoveryPrompt() {
-            new AlertDialog.Builder(this)
-                    .setTitle("Recover unsaved edits?")
-                    .setMessage("A newer draft of " + projects.getActiveName()
-                            + " was saved before the app closed.")
-                    .setNegativeButton("Discard", (dialog, which) -> projects.clearRecoveryDraft())
-                    .setPositiveButton("Recover", (dialog, which) -> {
-                        loadingProject = true;
-                        sourceEditor.setText(pendingRecovery);
-                        sourceEditor.setSelection(sourceEditor.length());
-                        loadingProject = false;
-                        undoHistory.reset(pendingRecovery);
-                        saveCurrentScript();
-                        updateLineNumbers();
-                    })
-                    .show();
-        }
     };
     private String pendingRecovery;
+
+    private void showRecoveryPrompt() {
+        new AlertDialog.Builder(this)
+                .setTitle("Recover unsaved edits?")
+                .setMessage("A newer draft of " + projects.getActiveName()
+                        + " was saved before the app closed.")
+                .setNegativeButton("Discard", (dialog, which) -> projects.clearRecoveryDraft())
+                .setPositiveButton("Recover", (dialog, which) -> {
+                    loadingProject = true;
+                    sourceEditor.setText(pendingRecovery);
+                    sourceEditor.setSelection(sourceEditor.length());
+                    loadingProject = false;
+                    undoHistory.reset(pendingRecovery);
+                    saveCurrentScript();
+                    updateLineNumbers();
+                })
+                .show();
+    }
 
     @Override
     protected void onCreate(Bundle state) {
