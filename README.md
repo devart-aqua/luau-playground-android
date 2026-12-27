@@ -1,8 +1,8 @@
 # Luau Playground for Android
 
 An offline Android app for experimenting with Luau. The app embeds the official
-Luau runtime (pinned as a Git submodule), offers a simple script editor and
-output panel, and renders a lightweight OpenGL ES 2.0 preview.
+Luau runtime (pinned as a Git submodule), provides local script projects and a
+mobile-friendly editor, and renders a lightweight OpenGL ES 2.0 preview.
 
 ## Compatibility
 
@@ -34,12 +34,27 @@ To build without installing the Android toolchain locally, open the repository's
 
 ## Current simulator scope
 
-The first version runs Luau locally with a restricted environment. It exposes
-`print`, a lightweight `Vector3.new(x, y, z)` value, `Instance.new(className)`,
-and an empty `workspace` table. `Part` and `MeshPart` instances are represented
-by ordinary Luau tables and counted in the preview; this is not Roblox's engine
-or a full Roblox API implementation.
-The editor contents are stored locally on the device.
+The app runs Luau locally with a restricted environment. It exposes
+`print`, `Vector3` construction and basic arithmetic, `Color3.new` /
+`Color3.fromRGB`, position-only `CFrame.new`, and a small `Instance` hierarchy
+with `Parent`, `GetChildren`, `GetDescendants`, `IsA`, and `Destroy`. Parts
+parented below `workspace` are rendered with their `Position`, `Size`, and
+`Color`; drag the preview to orbit and pinch to zoom. The API is a local
+simulation, not Roblox's engine or a full Roblox API implementation. `CFrame`
+rotation and physics are not simulated.
+
+Scripts are saved locally as multiple named projects. Use the project menu to
+create, rename, import, and export `.luau` scripts. The editor includes basic
+syntax colors, line numbers, runnable examples, and output copy/clear controls.
+
+Run the native simulator regression tests on a host with CMake and a C++17
+compiler:
+
+```sh
+cmake -S tests -B build/engine-tests
+cmake --build build/engine-tests --parallel
+ctest --test-dir build/engine-tests --output-on-failure
+```
 
 Each run is limited to 256 KiB of source, 32 MiB of VM allocations, 32 KiB of
 output, and approximately two seconds of execution. File access, `os`,

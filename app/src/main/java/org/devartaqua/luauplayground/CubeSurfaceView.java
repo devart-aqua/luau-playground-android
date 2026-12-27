@@ -2,19 +2,82 @@ package org.devartaqua.luauplayground;
 
 import android.content.Context;
 import android.opengl.GLSurfaceView;
+import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
 
 final class CubeSurfaceView extends GLSurfaceView {
     private final CubeRenderer renderer;
+    private final ScaleGestureDetector scaleDetector;
+    private float yaw = 0.72f;
+    private float pitch = 0.58f;
+    private float distance = 12.0f;
+    private float previousX;
+    private float previousY;
 
     CubeSurfaceView(Context context) {
         super(context);
         setEGLContextClientVersion(2);
         renderer = new CubeRenderer();
         setRenderer(renderer);
-        setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
+        setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);
+        requestRender();
+        scaleDetector = new ScaleGestureDetector(context,
+                new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                    @Override
+                    public boolean onScale(ScaleGestureDetector detector) {
+                        distance = Math.max(3.0f, Math.min(50.0f,
+                                distance / detector.getScaleFactor()));
+                        updateCamera();
+                        return true;
+                    }
+                });
     }
 
-    void setPartCount(int partCount) {
-        renderer.setPartCount(partCount);
+    void setParts(float[] parts) {
+        renderer.setParts(parts);
+        requestRender();
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent event) {
+        scaleDetector.onTouchEvent(event);
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                previousX = event.getX();
+                previousY = event.getY();
+                return true;
+            case MotionEvent.ACTION_POINTER_DOWN:
+                previousX = event.getX();
+                previousY = event.getY();
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                if (event.getPointerCount() == 1) {
+                    float x = event.getX();
+                    float y = event.getY();
+                    yaw -= (x - previousX) * 0.008f;
+                    pitch += (y - previousY) * 0.008f;
+                    previousX = x;
+                    previousY = y;
+                    updateCamera();
+                }
+                return true;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                performClick();
+                return true;
+            default:
+                return true;
+        }
+    }
+
+    @Override
+    public boolean performClick() {
+        super.performClick();
+        return true;
+    }
+
+    private void updateCamera() {
+        renderer.setCamera(yaw, pitch, distance);
+        requestRender();
     }
 }

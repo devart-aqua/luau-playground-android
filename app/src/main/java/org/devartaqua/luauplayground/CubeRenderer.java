@@ -47,7 +47,10 @@ final class CubeRenderer implements GLSurfaceView.Renderer {
     private final float[] model = new float[16];
     private final float[] modelView = new float[16];
     private final float[] mvp = new float[16];
-    private volatile int partCount = 1;
+    private volatile float[] parts = new float[0];
+    private volatile float yaw = 0.72f;
+    private volatile float pitch = 0.58f;
+    private volatile float distance = 12.0f;
     private int program;
     private int positionLocation;
     private int matrixLocation;
@@ -62,8 +65,14 @@ final class CubeRenderer implements GLSurfaceView.Renderer {
         indexBuffer.put(INDICES).position(0);
     }
 
-    void setPartCount(int value) {
-        partCount = Math.max(0, Math.min(value, 5));
+    void setParts(float[] value) {
+        parts = value.clone();
+    }
+
+    void setCamera(float newYaw, float newPitch, float newDistance) {
+        yaw = newYaw;
+        pitch = Math.max(-1.2f, Math.min(newPitch, 1.2f));
+        distance = Math.max(3.0f, Math.min(newDistance, 50.0f));
     }
 
     @Override
@@ -74,7 +83,6 @@ final class CubeRenderer implements GLSurfaceView.Renderer {
         positionLocation = GLES20.glGetAttribLocation(program, "aPosition");
         matrixLocation = GLES20.glGetUniformLocation(program, "uMvpMatrix");
         colorLocation = GLES20.glGetUniformLocation(program, "uColor");
-        Matrix.setLookAtM(view, 0, 0, 1.2f, 6.5f, 0, 0, 0, 0, 1, 0);
     }
 
     @Override
@@ -87,24 +95,36 @@ final class CubeRenderer implements GLSurfaceView.Renderer {
     @Override
     public void onDrawFrame(GL10 unused) {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_DEPTH_BUFFER_BIT);
+        float cameraDistance = distance;
+        float cameraPitch = pitch;
+        float cameraYaw = yaw;
+        float eyeX = cameraDistance * (float) Math.cos(cameraPitch) * (float) Math.sin(cameraYaw);
+        float eyeY = cameraDistance * (float) Math.sin(cameraPitch);
+        float eyeZ = cameraDistance * (float) Math.cos(cameraPitch) * (float) Math.cos(cameraYaw);
+        Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ, 0, 0, 0, 0, 1, 0);
+
         GLES20.glUseProgram(program);
         vertexBuffer.position(0);
         GLES20.glEnableVertexAttribArray(positionLocation);
         GLES20.glVertexAttribPointer(positionLocation, 3, GLES20.GL_FLOAT,
                 false, 12, vertexBuffer);
-        GLES20.glUniform4f(colorLocation, 0.33f, 0.85f, 0.65f, 1.0f);
-
-        int count = partCount;
-        float rotation = (System.nanoTime() % 20_000_000_000L) / 1_000_000_000.0f;
+        float[] scene = parts;
+        int count = scene.length / 9;
         for (int index = 0; index < count; index++) {
+            int offset = index * 9;
             Matrix.setIdentityM(model, 0);
-            float offset = (index - (count - 1) / 2.0f) * 1.3f;
-            Matrix.translateM(model, 0, offset, 0, 0);
-            Matrix.rotateM(model, 0, rotation * 24, 0, 1, 0);
-            Matrix.rotateM(model, 0, 18, 1, 0, 0);
+            Matrix.translateM(model, 0, scene[offset], scene[offset + 1], scene[offset + 2]);
+            Matrix.scaleM(model, 0,
+                    Math.max(0.05f, Math.min(scene[offset + 3], 100)),
+                    Math.max(0.05f, Math.min(scene[offset + 4], 100)),
+                    Math.max(0.05f, Math.min(scene[offset + 5], 100)));
             Matrix.multiplyMM(modelView, 0, view, 0, model, 0);
             Matrix.multiplyMM(mvp, 0, projection, 0, modelView, 0);
             GLES20.glUniformMatrix4fv(matrixLocation, 1, false, mvp, 0);
+            GLES20.glUniform4f(colorLocation,
+                    Math.max(0, Math.min(scene[offset + 6], 1)),
+                    Math.max(0, Math.min(scene[offset + 7], 1)),
+                    Math.max(0, Math.min(scene[offset + 8], 1)), 1.0f);
             indexBuffer.position(0);
             GLES20.glDrawElements(GLES20.GL_TRIANGLES, INDICES.length,
                     GLES20.GL_UNSIGNED_SHORT, indexBuffer);

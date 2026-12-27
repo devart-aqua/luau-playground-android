@@ -1,0 +1,51 @@
+package org.devartaqua.luauplayground;
+
+import android.graphics.Color;
+import android.text.Spannable;
+import android.text.style.ForegroundColorSpan;
+import android.widget.EditText;
+
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+final class SyntaxHighlighter {
+    private static final int KEYWORD = Color.rgb(198, 153, 255);
+    private static final int STRING = Color.rgb(152, 219, 161);
+    private static final int NUMBER = Color.rgb(247, 190, 115);
+    private static final int COMMENT = Color.rgb(120, 145, 151);
+    private static final Pattern KEYWORDS = Pattern.compile(
+            "\\b(local|function|return|if|then|else|elseif|end|for|while|do|"
+                    + "repeat|until|break|continue|and|or|not|true|false|nil|"
+                    + "type|export|in)\\b");
+    private static final Pattern STRINGS = Pattern.compile("\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'");
+    private static final Pattern NUMBERS = Pattern.compile("\\b\\d+(?:\\.\\d+)?\\b");
+    private static final Pattern COMMENTS = Pattern.compile("--[^\\n]*");
+
+    private SyntaxHighlighter() {
+    }
+
+    static void apply(EditText editor) {
+        Spannable text = editor.getText();
+        int selectionStart = editor.getSelectionStart();
+        int selectionEnd = editor.getSelectionEnd();
+        for (ForegroundColorSpan span : text.getSpans(0, text.length(), ForegroundColorSpan.class)) {
+            text.removeSpan(span);
+        }
+        applyPattern(text, KEYWORDS, KEYWORD);
+        applyPattern(text, NUMBERS, NUMBER);
+        applyPattern(text, STRINGS, STRING);
+        applyPattern(text, COMMENTS, COMMENT);
+        int length = text.length();
+        if (selectionStart >= 0 && selectionEnd >= 0) {
+            editor.setSelection(Math.min(selectionStart, length), Math.min(selectionEnd, length));
+        }
+    }
+
+    private static void applyPattern(Spannable text, Pattern pattern, int color) {
+        Matcher matcher = pattern.matcher(text);
+        while (matcher.find()) {
+            text.setSpan(new ForegroundColorSpan(color), matcher.start(), matcher.end(),
+                    Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+    }
+}

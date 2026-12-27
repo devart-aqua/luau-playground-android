@@ -37,6 +37,12 @@ jobs:
             "ndk;26.1.10909125" \
             "cmake;3.22.1"
 
+      - name: Test Luau simulator and scene bridge
+        run: |
+          cmake -S tests -B build/engine-tests -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/engine-tests --parallel 2
+          ctest --test-dir build/engine-tests --output-on-failure
+
       - name: Build debug APK
         run: gradle :app:assembleDebug --no-daemon
 
