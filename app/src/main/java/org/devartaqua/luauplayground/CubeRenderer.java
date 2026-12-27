@@ -300,8 +300,10 @@ final class CubeRenderer implements GLSurfaceView.Renderer {
             GLES20.glDrawElements(GLES20.GL_TRIANGLES, shapeIndexCount,
                     GLES20.GL_UNSIGNED_SHORT, shapeIndices);
         }
+        GLES20.glDisableVertexAttribArray(positionLocation);
+    }
 
-        private void drawGrid() {
+    private void drawGrid() {
             GLES20.glLineWidth(1.0f);
             gridBuffer.position(0);
             GLES20.glVertexAttribPointer(positionLocation, 3, GLES20.GL_FLOAT,
@@ -394,9 +396,6 @@ final class CubeRenderer implements GLSurfaceView.Renderer {
             }
             return floatBuffer(grid);
         }
-
-        GLES20.glDisableVertexAttribArray(positionLocation);
-    }
 
     private int createProgram(String vertexSource, String fragmentSource) {
         int vertex = compileShader(GLES20.GL_VERTEX_SHADER, vertexSource);
