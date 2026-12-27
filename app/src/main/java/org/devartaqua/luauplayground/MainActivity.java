@@ -12,6 +12,7 @@ import android.view.View;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -61,6 +62,13 @@ public final class MainActivity extends Activity {
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.ic_launcher);
+        logo.setContentDescription("Luau Playground logo");
+        LinearLayout.LayoutParams logoLayout = new LinearLayout.LayoutParams(dp(36), dp(36));
+        logoLayout.setMargins(0, 0, dp(10), 0);
+        header.addView(logo, logoLayout);
+
         TextView title = new TextView(this);
         title.setText("LUAU PLAYGROUND");
         title.setTextColor(Color.WHITE);

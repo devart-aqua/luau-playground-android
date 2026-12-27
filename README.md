@@ -28,6 +28,10 @@ gradle :app:assembleDebug
 
 The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
+To build without installing the Android toolchain locally, open the repository's
+**Actions** tab, run **Build Android APK**, then download the
+`luau-playground-android-debug` artifact from that workflow run.
+
 ## Current simulator scope
 
 The first version runs Luau locally with a restricted environment. It exposes
