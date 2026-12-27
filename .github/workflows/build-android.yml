@@ -76,11 +76,14 @@ jobs:
 
       - name: Install and run on Android ${{ matrix.api-level }}
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: ${{ matrix.api-level }}
           target: default
           arch: x86_64
           emulator-options: -no-window -no-audio -no-boot-anim
+          emulator-boot-timeout: 1200
           script: |
             adb install smoke-apks/debug/app-debug.apk
             adb install smoke-apks/androidTest/debug/app-debug-androidTest.apk
