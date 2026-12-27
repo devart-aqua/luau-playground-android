@@ -1,51 +1,75 @@
 package org.devartaqua.luauplayground;
 
-import android.test.ActivityInstrumentationTestCase2;
+import android.os.SystemClock;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.TextView;
 
-public final class PlaygroundSmokeTest extends ActivityInstrumentationTestCase2<MainActivity> {
-    public PlaygroundSmokeTest() {
-        super(MainActivity.class);
-    }
+import androidx.test.core.app.ActivityScenario;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
 
-    public void testRunScriptUpdatesSceneAndOutput() throws Exception {
-        MainActivity activity = getActivity();
-        EditText editor = activity.findViewById(R.id.script_editor);
-        Button run = activity.findViewById(R.id.script_run);
-        TextView output = activity.findViewById(R.id.script_output);
-        CubeSurfaceView scene = activity.findViewById(R.id.scene_view);
+import org.junit.Test;
+import org.junit.runner.RunWith;
 
-        runTestOnUiThread(() -> {
-            editor.setText("local part = Instance.new('Part')\n"
-                    + "part.Position = Vector3.new(5, 0, 0)\n"
-                    + "part.Parent = workspace\n"
-                    + "print('device-smoke-ok')\n");
-            run.performClick();
-        });
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
-        long deadline = System.currentTimeMillis() + 10000;
-        while (System.currentTimeMillis() < deadline) {
-            if (output.getText().toString().contains("device-smoke-ok")) {
-                if (scene.getPartCount() == 1) {
-                    assertEquals(1, scene.getPartCount());
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
+
+@RunWith(AndroidJUnit4.class)
+public final class PlaygroundSmokeTest {
+    @Test
+    public void testRunScriptUpdatesSceneAndOutput() {
+        AtomicReference<String> outputText = new AtomicReference<>("");
+        AtomicInteger partCount = new AtomicInteger();
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(activity -> {
+                EditText editor = activity.findViewById(R.id.script_editor);
+                Button run = activity.findViewById(R.id.script_run);
+                editor.setText("local part = Instance.new('Part')\n"
+                        + "part.Position = Vector3.new(5, 0, 0)\n"
+                        + "part.Parent = workspace\n"
+                        + "print('device-smoke-ok')\n");
+                run.performClick();
+            });
+
+            long deadline = System.currentTimeMillis() + 10000;
+            while (System.currentTimeMillis() < deadline) {
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+                scenario.onActivity(activity -> {
+                    TextView output = activity.findViewById(R.id.script_output);
+                    CubeSurfaceView scene = activity.findViewById(R.id.scene_view);
+                    outputText.set(output.getText().toString());
+                    partCount.set(scene.getPartCount());
+                });
+                if (outputText.get().contains("device-smoke-ok") && partCount.get() == 1) {
+                    assertEquals(1, partCount.get());
                     return;
                 }
+                SystemClock.sleep(100);
             }
-            Thread.sleep(100);
         }
-        fail("Luau script did not update the scene. Output: " + output.getText()
-                + " parts=" + scene.getPartCount());
+        fail("Luau script did not update the scene. Output: " + outputText.get()
+                + " parts=" + partCount.get());
     }
 
+    @Test
     public void testEditorRecoveryAndExamplesAreAvailable() {
-        MainActivity activity = getActivity();
-        assertNotNull(activity.findViewById(R.id.script_editor));
-        assertNotNull(activity.findViewById(R.id.scene_view));
-        assertTrue(activity.findViewById(R.id.script_editor) instanceof EditText);
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(activity -> {
+                assertNotNull(activity.findViewById(R.id.script_editor));
+                assertNotNull(activity.findViewById(R.id.scene_view));
+                assertTrue(activity.findViewById(R.id.script_editor) instanceof EditText);
+            });
+        }
     }
 
+    @Test
     public void testUndoRedoHistory() {
         UndoHistory history = new UndoHistory("first");
         history.record("second");
@@ -54,9 +78,10 @@ public final class PlaygroundSmokeTest extends ActivityInstrumentationTestCase2<
         assertEquals("first", history.undo());
         assertEquals("second", history.redo());
         assertEquals("third", history.redo());
-        assertEquals(null, history.redo());
+        assertNull(history.redo());
     }
 
+    @Test
     public void testUndoHistoryDropsRedoAfterNewEdit() {
         UndoHistory history = new UndoHistory("first");
         history.record("second");
@@ -64,6 +89,6 @@ public final class PlaygroundSmokeTest extends ActivityInstrumentationTestCase2<
         history.record("replacement");
         assertEquals("first", history.undo());
         assertEquals("replacement", history.redo());
-        assertEquals(null, history.redo());
+        assertNull(history.redo());
     }
 }
