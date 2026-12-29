@@ -1127,6 +1127,7 @@ public final class MainActivity extends Activity {
                 private int added;
                 private int oldSelectionStart;
                 private int oldSelectionEnd;
+                private char oldDeleted;
                 private char oldPrevious;
                 private char oldNext;
                 private String oldLinePrefix;
@@ -1141,6 +1142,7 @@ public final class MainActivity extends Activity {
                     oldSelectionStart = getSelectionStart();
                     oldSelectionEnd = getSelectionEnd();
                     oldPrevious = start > 0 ? text.charAt(start - 1) : '\0';
+                    oldDeleted = count > 0 ? text.charAt(start) : '\0';
                     int oldChangeEnd = Math.min(text.length(), start + count);
                     oldNext = oldChangeEnd < text.length() ? text.charAt(oldChangeEnd) : '\0';
                     int lineStart = start;
@@ -1184,7 +1186,7 @@ public final class MainActivity extends Activity {
                 private boolean handlePairDeletion(android.text.Editable text) {
                     if (removed != 1 || added != 0 || oldSelectionStart != oldSelectionEnd
                             || oldSelectionStart != changeStart + 1
-                            || !isOpeningPair(oldPrevious) || oldNext != closingPair(oldPrevious)
+                            || !isOpeningPair(oldDeleted) || oldNext != closingPair(oldDeleted)
                             || changeStart >= text.length()
                             || text.charAt(changeStart) != oldNext) {
                         return false;
