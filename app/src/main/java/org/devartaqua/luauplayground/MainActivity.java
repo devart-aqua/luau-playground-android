@@ -20,6 +20,7 @@ import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
+import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
@@ -598,18 +599,22 @@ public final class MainActivity extends Activity {
         for (int index = 0; index < EXAMPLE_NAMES.length; index++) {
             final int selected = index;
             menu.getMenu().add(EXAMPLE_NAMES[index]).setOnMenuItemClickListener(item -> {
-                handler.removeCallbacks(commitHistory);
-                beforeEdit = null;
-                loadingProject = true;
-                sourceEditor.setText(EXAMPLE_SCRIPTS[selected]);
-                sourceEditor.setSelection(0);
-                loadingProject = false;
-                saveCurrentScript();
-                undoHistory.reset(sourceEditor.getText().toString());
+                loadExample(selected);
                 return true;
             });
         }
         menu.show();
+    }
+
+    void loadExample(int index) {
+        handler.removeCallbacks(commitHistory);
+        beforeEdit = null;
+        loadingProject = true;
+        sourceEditor.setText(EXAMPLE_SCRIPTS[index]);
+        sourceEditor.setSelection(sourceEditor.length());
+        loadingProject = false;
+        saveCurrentScript();
+        undoHistory.reset(sourceEditor.getText().toString());
     }
 
     private void showCompletions(View anchor) {
@@ -1104,12 +1109,15 @@ public final class MainActivity extends Activity {
     }
 
     private static final class LineNumberEditText extends EditText {
+        private static final String INDENT_UNIT = "    ";
+
         interface CursorListener {
             void onSelectionChanged(int selection);
         }
 
         private Runnable scrollListener;
         private CursorListener cursorListener;
+        private boolean adjustingText;
 
         LineNumberEditText(Context context) {
             super(context);
@@ -1117,13 +1125,34 @@ public final class MainActivity extends Activity {
                 private int changeStart;
                 private int removed;
                 private int added;
-                private boolean adjusting;
+                private int oldSelectionStart;
+                private int oldSelectionEnd;
+                private char oldPrevious;
+                private char oldNext;
+                private String oldLinePrefix;
+                private String oldLineSuffix;
+                private String oldIndent;
 
                 @Override
                 public void beforeTextChanged(CharSequence text, int start, int count, int after) {
                     changeStart = start;
                     removed = count;
                     added = after;
+                    oldSelectionStart = getSelectionStart();
+                    oldSelectionEnd = getSelectionEnd();
+                    oldPrevious = start > 0 ? text.charAt(start - 1) : '\0';
+                    int oldChangeEnd = Math.min(text.length(), start + count);
+                    oldNext = oldChangeEnd < text.length() ? text.charAt(oldChangeEnd) : '\0';
+                    int lineStart = start;
+                    while (lineStart > 0 && text.charAt(lineStart - 1) != '\n') lineStart--;
+                    int lineEnd = oldChangeEnd;
+                    while (lineEnd < text.length() && text.charAt(lineEnd) != '\n') lineEnd++;
+                    oldLinePrefix = text.subSequence(lineStart, start).toString();
+                    oldLineSuffix = text.subSequence(oldChangeEnd, lineEnd).toString();
+                    int indentEnd = lineStart;
+                    while (indentEnd < start && (text.charAt(indentEnd) == ' '
+                            || text.charAt(indentEnd) == '\t')) indentEnd++;
+                    oldIndent = text.subSequence(lineStart, indentEnd).toString();
                 }
 
                 @Override
@@ -1132,32 +1161,218 @@ public final class MainActivity extends Activity {
 
                 @Override
                 public void afterTextChanged(android.text.Editable text) {
-                    if (adjusting || removed != 0 || added != 1 || changeStart >= text.length()
-                            || text.charAt(changeStart) != '\n') return;
-                    int lineStart = changeStart - 1;
-                    while (lineStart >= 0 && text.charAt(lineStart) != '\n') lineStart--;
-                    lineStart++;
-                    int contentStart = lineStart;
-                    while (contentStart < changeStart
-                            && (text.charAt(contentStart) == ' '
-                            || text.charAt(contentStart) == '\t')) contentStart++;
-                    String indent = text.subSequence(lineStart, contentStart).toString();
-                    String previousLine = text.subSequence(contentStart, changeStart)
-                            .toString().trim();
-                    if (opensBlock(previousLine)) indent += "    ";
-                    if (indent.isEmpty()) return;
-                    adjusting = true;
-                    text.insert(changeStart + 1, indent);
-                    int cursor = getSelectionStart();
-                    if (cursor == changeStart + 1) setSelection(cursor + indent.length());
-                    adjusting = false;
+                    if (adjustingText || isComposing(text)) return;
+                    if (handleOvertype(text) || handlePairDeletion(text)
+                            || handlePairInsertion(text)) return;
+                    handleNewline(text);
                 }
 
-                private boolean opensBlock(String line) {
-                    return line.endsWith(" then") || line.endsWith(" do")
-                            || line.equals("repeat") || line.equals("else")
-                            || line.startsWith("function ")
-                            || line.startsWith("local function ");
+                private boolean handleOvertype(android.text.Editable text) {
+                    if (removed != 0 || added != 1 || oldSelectionStart != oldSelectionEnd
+                            || oldSelectionStart != changeStart || changeStart + 1 >= text.length()
+                            || oldNext == '\0' || text.charAt(changeStart) != oldNext
+                            || !isClosingPair(oldNext) || text.charAt(changeStart + 1) != oldNext) {
+                        return false;
+                    }
+                    editText(text, () -> {
+                        text.delete(changeStart, changeStart + 1);
+                        setSelection(changeStart + 1);
+                    });
+                    return true;
+                }
+
+                private boolean handlePairDeletion(android.text.Editable text) {
+                    if (removed != 1 || added != 0 || oldSelectionStart != oldSelectionEnd
+                            || oldSelectionStart != changeStart + 1
+                            || !isOpeningPair(oldPrevious) || oldNext != closingPair(oldPrevious)
+                            || changeStart >= text.length()
+                            || text.charAt(changeStart) != oldNext) {
+                        return false;
+                    }
+                    editText(text, () -> {
+                        text.delete(changeStart, changeStart + 1);
+                        setSelection(changeStart);
+                    });
+                    return true;
+                }
+
+                private boolean handlePairInsertion(android.text.Editable text) {
+                    if (removed != 0 || added != 1 || oldSelectionStart != oldSelectionEnd
+                            || oldSelectionStart != changeStart || changeStart >= text.length()) {
+                        return false;
+                    }
+                    char opening = text.charAt(changeStart);
+                    if (!isOpeningPair(opening)) return false;
+                    editText(text, () -> {
+                        text.insert(changeStart + 1, String.valueOf(closingPair(opening)));
+                        setSelection(changeStart + 1);
+                    });
+                    return true;
+                }
+
+                private void handleNewline(android.text.Editable text) {
+                    if (removed != 0 || added != 1 || oldSelectionStart != oldSelectionEnd
+                            || oldSelectionStart != changeStart || changeStart >= text.length()
+                            || text.charAt(changeStart) != '\n') return;
+
+                    String baseIndent = oldIndent;
+                    if (oldPrevious == '{' && oldNext == '}') {
+                        String braceIndent = baseIndent;
+                        String indentUnit = indentUnit(braceIndent);
+                        editText(text, () -> {
+                            text.insert(changeStart + 1, indentUnit + "\n" + braceIndent);
+                            setSelection(changeStart + 1 + indentUnit.length());
+                        });
+                        return;
+                    }
+
+                    String code = stripLineComment(oldLinePrefix).trim();
+                    String closer = oldLineSuffix.trim().isEmpty()
+                            ? blockCloser(code) : null;
+                    boolean alreadyClosed = closer != null
+                            && hasMatchingCloserAfter(text, changeStart + 1, closer);
+                    if (isClosingBlockLine(code)) {
+                        if (baseIndent.endsWith(INDENT_UNIT)) {
+                            baseIndent = baseIndent.substring(0,
+                                    baseIndent.length() - INDENT_UNIT.length());
+                        } else if (baseIndent.endsWith("\t")) {
+                            baseIndent = baseIndent.substring(0, baseIndent.length() - 1);
+                        }
+                    }
+                    String lineIndent = baseIndent;
+                    String innerIndent = closer != null && !alreadyClosed
+                            ? lineIndent + indentUnit(lineIndent) : lineIndent;
+                    String insertion = innerIndent;
+                    if (closer != null && !alreadyClosed) {
+                        insertion += "\n" + lineIndent + closer;
+                    }
+                    if (insertion.isEmpty()) return;
+                    editText(text, () -> {
+                        text.insert(changeStart + 1, insertion);
+                        setSelection(changeStart + 1 + innerIndent.length());
+                    });
+                }
+
+                private String indentUnit(String indent) {
+                    return indent.endsWith("\t") ? "\t" : INDENT_UNIT;
+                }
+
+                private boolean hasMatchingCloserAfter(CharSequence text, int start,
+                        String expectedCloser) {
+                    java.util.ArrayList<String> nestedClosers = new java.util.ArrayList<>();
+                    int lineStart = start;
+                    while (lineStart < text.length()) {
+                        int lineEnd = lineStart;
+                        while (lineEnd < text.length() && text.charAt(lineEnd) != '\n') lineEnd++;
+                        String line = stripLineComment(text.subSequence(lineStart, lineEnd)
+                                .toString()).trim();
+                        lineStart = lineEnd + 1;
+                        if (line.isEmpty()) continue;
+                        String foundCloser = leadingCloser(line);
+                        if (foundCloser != null) {
+                            if (nestedClosers.isEmpty()) return foundCloser.equals(expectedCloser);
+                            if (nestedClosers.get(nestedClosers.size() - 1).equals(foundCloser)) {
+                                nestedClosers.remove(nestedClosers.size() - 1);
+                            }
+                            continue;
+                        }
+                        String nestedCloser = blockCloser(line);
+                        if (nestedCloser != null) nestedClosers.add(nestedCloser);
+                    }
+                    return false;
+                }
+
+                private boolean isComposing(CharSequence text) {
+                    if (!(text instanceof android.text.Spannable)) return false;
+                    android.text.Spannable spannable = (android.text.Spannable) text;
+                    int composingStart = BaseInputConnection.getComposingSpanStart(spannable);
+                    int composingEnd = BaseInputConnection.getComposingSpanEnd(spannable);
+                    return composingStart >= 0 && composingEnd >= composingStart
+                            && composingStart <= changeStart + Math.max(added, 1)
+                            && composingEnd >= changeStart;
+                }
+
+                private void editText(android.text.Editable text, Runnable edit) {
+                    adjustingText = true;
+                    try {
+                        edit.run();
+                    } finally {
+                        adjustingText = false;
+                    }
+                }
+
+                private boolean isOpeningPair(char value) {
+                    return value == '(' || value == '[' || value == '{'
+                            || value == '"' || value == '\'' || value == '`';
+                }
+
+                private boolean isClosingPair(char value) {
+                    return value == ')' || value == ']' || value == '}'
+                            || value == '"' || value == '\'' || value == '`';
+                }
+
+                private char closingPair(char value) {
+                    switch (value) {
+                        case '(': return ')';
+                        case '[': return ']';
+                        case '{': return '}';
+                        default: return value;
+                    }
+                }
+
+                private String blockCloser(String sourceLine) {
+                    String line = stripLineComment(sourceLine).trim();
+                    if (line.isEmpty() || line.startsWith("elseif ")) return null;
+                    if (line.equals("repeat")) return "until ";
+                    if (line.equals("else") || line.equals("do") || line.endsWith(" then")
+                            || line.endsWith(" do")) return "end";
+                    if (line.startsWith("function ") || line.startsWith("local function ")) {
+                        int open = line.indexOf('(');
+                        int close = line.lastIndexOf(')');
+                        if (open >= 0 && close > open) {
+                            String tail = line.substring(close + 1).trim();
+                            if (tail.isEmpty() || tail.startsWith(":")) return "end";
+                        }
+                    }
+                    return null;
+                }
+
+                private boolean isClosingBlockLine(String line) {
+                    return leadingCloser(line) != null;
+                }
+
+                private String leadingCloser(String line) {
+                    String trimmed = stripLineComment(line).trim();
+                    if (startsWithWord(trimmed, "end")) return "end";
+                    if (startsWithWord(trimmed, "until")) return "until";
+                    return null;
+                }
+
+                private boolean startsWithWord(String line, String word) {
+                    return line.startsWith(word) && (line.length() == word.length()
+                            || Character.isWhitespace(line.charAt(word.length())));
+                }
+
+                private String stripLineComment(String line) {
+                    char quote = '\0';
+                    boolean escaped = false;
+                    for (int index = 0; index < line.length(); index++) {
+                        char current = line.charAt(index);
+                        if (escaped) {
+                            escaped = false;
+                        } else if (current == '\\' && quote != '\0') {
+                            escaped = true;
+                        } else if (quote != '\0' && current == quote) {
+                            quote = '\0';
+                        } else if (quote == '\0' && (current == '"' || current == '\''
+                                || current == '`')) {
+                            quote = current;
+                        } else if (quote == '\0' && current == '-' && index + 1 < line.length()
+                                && line.charAt(index + 1) == '-') {
+                            return line.substring(0, index);
+                        }
+                    }
+                    return line;
                 }
             });
         }

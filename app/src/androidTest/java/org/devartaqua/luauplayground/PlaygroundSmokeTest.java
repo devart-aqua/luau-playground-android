@@ -176,12 +176,69 @@ public final class PlaygroundSmokeTest {
                 editor.setText("");
                 editor.getText().insert(0, "if true then");
                 editor.getText().insert(editor.length(), "\n");
-                assertEquals("if true then\n    ", editor.getText().toString());
+                assertEquals("if true then\n    \nend", editor.getText().toString());
+                assertEquals("if true then\n    ".length(), editor.getSelectionStart());
 
                 editor.setText("local meme = t");
                 editor.setSelection(editor.length());
                 assertEquals(View.VISIBLE,
                         activity.findViewById(R.id.editor_suggestions).getVisibility());
+            });
+        }
+    }
+
+    @Test
+    public void testEditorPairsOvertypeAndPairDeletion() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(activity -> {
+                EditText editor = activity.findViewById(R.id.script_editor);
+                for (String pair : new String[]{"()", "[]", "{}", "\"\"", "''", "``"}) {
+                    editor.setText("");
+                    editor.getText().insert(0, pair.substring(0, 1));
+                    assertEquals(pair, editor.getText().toString());
+                    assertEquals(1, editor.getSelectionStart());
+                }
+
+                editor.setText("()");
+                editor.setSelection(1);
+                editor.getText().insert(editor.getSelectionStart(), ")");
+                assertEquals("()", editor.getText().toString());
+                assertEquals(2, editor.getSelectionStart());
+
+                editor.setText("()");
+                editor.setSelection(1);
+                editor.getText().delete(0, 1);
+                assertEquals("", editor.getText().toString());
+                assertEquals(0, editor.getSelectionStart());
+            });
+        }
+    }
+
+    @Test
+    public void testBraceExpansionAndLuauBlockCompletionInExample() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(activity -> {
+                EditText editor = activity.findViewById(R.id.script_editor);
+                editor.setText("{}");
+                editor.setSelection(1);
+                editor.getText().insert(1, "\n");
+                assertEquals("{\n    \n}", editor.getText().toString());
+                assertEquals(6, editor.getSelectionStart());
+
+                activity.loadExample(2);
+                String example = editor.getText().toString();
+                int forHeaderEnd = example.indexOf(" do\n") + 3;
+                editor.setSelection(forHeaderEnd);
+                editor.getText().insert(forHeaderEnd, "\n");
+                String editedExample = editor.getText().toString();
+                assertTrue(editedExample.contains("for i = 1, 3 do\n    \n"
+                        + "    local part = Instance.new(\"Part\")"));
+                assertEquals(1, editedExample.split("(?m)^end$", -1).length - 1);
+
+                editor.setText("repeat -- loop comment");
+                editor.setSelection(editor.length());
+                editor.getText().insert(editor.length(), "\n");
+                assertTrue(editor.getText().toString().endsWith("\n    \nuntil "));
             });
         }
     }
