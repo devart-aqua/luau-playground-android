@@ -60,6 +60,9 @@ final class CubeRenderer implements GLSurfaceView.Renderer {
     private volatile float targetY;
     private volatile float targetZ;
     private volatile int selectedIndex = -1;
+    private volatile int renderedFrameCount;
+    private volatile int renderedPartCount;
+    private volatile int lastGlError;
     private int program;
     private int positionLocation;
     private int matrixLocation;
@@ -103,6 +106,18 @@ final class CubeRenderer implements GLSurfaceView.Renderer {
 
     int getPartCount() {
         return parts.length / 13;
+    }
+
+    int getRenderedFrameCount() {
+        return renderedFrameCount;
+    }
+
+    int getRenderedPartCount() {
+        return renderedPartCount;
+    }
+
+    int getLastGlError() {
+        return lastGlError;
     }
 
     float[] frameAll() {
@@ -301,6 +316,9 @@ final class CubeRenderer implements GLSurfaceView.Renderer {
                     GLES20.GL_UNSIGNED_SHORT, shapeIndices);
         }
         GLES20.glDisableVertexAttribArray(positionLocation);
+        renderedPartCount = count;
+        lastGlError = GLES20.glGetError();
+        renderedFrameCount++;
     }
 
     private void drawGrid() {

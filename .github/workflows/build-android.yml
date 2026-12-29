@@ -87,4 +87,5 @@ jobs:
           script: |
             adb install smoke-apks/debug/app-debug.apk
             adb install smoke-apks/androidTest/debug/app-debug-androidTest.apk
-            adb shell am instrument -w -r org.devartaqua.luauplayground.test/androidx.test.runner.AndroidJUnitRunner
+            adb shell am instrument -w -r org.devartaqua.luauplayground.test/androidx.test.runner.AndroidJUnitRunner | tee /tmp/instrumentation-results.txt
+            grep -q "OK (" /tmp/instrumentation-results.txt

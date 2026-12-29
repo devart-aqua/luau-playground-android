@@ -60,6 +60,18 @@ final class CubeSurfaceView extends GLSurfaceView {
         return renderer.getPartCount();
     }
 
+    int getRenderedFrameCount() {
+        return renderer.getRenderedFrameCount();
+    }
+
+    int getRenderedPartCount() {
+        return renderer.getRenderedPartCount();
+    }
+
+    int getLastGlError() {
+        return renderer.getLastGlError();
+    }
+
     void setOnPartSelectionListener(PartSelectionListener listener) {
         selectionListener = listener;
     }

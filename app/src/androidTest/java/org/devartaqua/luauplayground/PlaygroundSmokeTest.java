@@ -77,6 +77,9 @@ public final class PlaygroundSmokeTest {
         AtomicInteger sceneY = new AtomicInteger();
         AtomicInteger sceneWidth = new AtomicInteger();
         AtomicInteger sceneHeight = new AtomicInteger();
+        AtomicInteger renderedFrames = new AtomicInteger();
+        AtomicInteger renderedParts = new AtomicInteger();
+        AtomicInteger glError = new AtomicInteger();
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             scenario.onActivity(activity -> {
                 EditText editor = activity.findViewById(R.id.script_editor);
@@ -98,13 +101,20 @@ public final class PlaygroundSmokeTest {
                     sceneY.set(location[1]);
                     sceneWidth.set(scene.getWidth());
                     sceneHeight.set(scene.getHeight());
+                    renderedFrames.set(scene.getRenderedFrameCount());
+                    renderedParts.set(scene.getRenderedPartCount());
+                    glError.set(scene.getLastGlError());
                 });
-                if (partCount.get() == 1 && sceneWidth.get() > 0 && sceneHeight.get() > 0) {
+                if (partCount.get() == 1 && renderedFrames.get() > 0
+                        && sceneWidth.get() > 0 && sceneHeight.get() > 0) {
                     break;
                 }
                 SystemClock.sleep(100);
             }
             assertEquals(1, partCount.get());
+            assertTrue("OpenGL renderer did not draw a frame", renderedFrames.get() > 0);
+            assertEquals(1, renderedParts.get());
+            assertEquals("OpenGL error after drawing preview", 0, glError.get());
             assertTrue(sceneWidth.get() > 0 && sceneHeight.get() > 0);
             SystemClock.sleep(500);
             Bitmap screen = InstrumentationRegistry.getInstrumentation()
@@ -115,6 +125,13 @@ public final class PlaygroundSmokeTest {
             int top = Math.max(0, sceneY.get() + sceneHeight.get() / 20);
             int right = Math.min(screen.getWidth(), sceneX.get() + sceneWidth.get() * 19 / 20);
             int bottom = Math.min(screen.getHeight(), sceneY.get() + sceneHeight.get() * 19 / 20);
+            int sampleX = Math.max(0, Math.min(screen.getWidth() - 1,
+                    sceneX.get() + sceneWidth.get() / 2));
+            int sampleY = Math.max(0, Math.min(screen.getHeight() - 1,
+                    sceneY.get() + sceneHeight.get() / 2));
+            int centerColor = screen.getPixel(sampleX, sampleY);
+            int screenshotWidth = screen.getWidth();
+            int screenshotHeight = screen.getHeight();
             for (int y = top; y < bottom; y += 2) {
                 for (int x = left; x < right; x += 2) {
                     int pixel = screen.getPixel(x, y);
@@ -125,8 +142,14 @@ public final class PlaygroundSmokeTest {
                 }
             }
             screen.recycle();
-            assertTrue("3D preview remained blank; colored scene pixels="
-                    + visibleScenePixels, visibleScenePixels > 20);
+            assertTrue("3D preview remained blank; pixels=" + visibleScenePixels
+                    + ", frame=" + renderedFrames.get() + ", parts=" + renderedParts.get()
+                    + ", GL error=0x" + Integer.toHexString(glError.get())
+                    + ", screen=" + screenshotWidth + "x" + screenshotHeight
+                    + ", scene=(" + sceneX.get() + "," + sceneY.get() + ","
+                    + sceneWidth.get() + "x" + sceneHeight.get() + "), center=#"
+                    + Integer.toHexString(centerColor),
+                    visibleScenePixels > 20);
         }
     }
 
