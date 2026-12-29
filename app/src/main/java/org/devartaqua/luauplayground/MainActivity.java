@@ -367,7 +367,6 @@ public final class MainActivity extends Activity {
         cubeView = new CubeSurfaceView(this);
         cubeView.setId(R.id.scene_view);
         cubeView.setOnPartSelectionListener(this::onPartSelected);
-        cubeView.setBackground(roundedBackground(COLOR_EDITOR, dp(12)));
         previewPanel.addView(cubeView, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, isWideLayout() ? 3 : 2));
         inspectorView = new TextView(this);
