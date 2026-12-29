@@ -55,6 +55,11 @@ reported source line. Toggle a breakpoint at the cursor and choose **Run to
 breakpoint** from **Debug**. **Step** replays from the start to the next line;
 it is not a state-preserving debugger.
 
+The interface uses a compact stacked workspace on phones and a side-by-side
+editor/preview layout on wide screens. Rotating the device reflows the
+workspace, and the app icon and touch controls use Android 5-compatible
+resources and widgets.
+
 Run the native simulator regression tests on a host with CMake and a C++17
 compiler:
 

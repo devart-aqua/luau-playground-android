@@ -2,6 +2,7 @@ package org.devartaqua.luauplayground;
 
 import android.os.SystemClock;
 import android.view.View;
+import android.widget.LinearLayout;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.TextView;
@@ -74,6 +75,10 @@ public final class PlaygroundSmokeTest {
                 assertNotNull(activity.findViewById(R.id.script_editor));
                 assertNotNull(activity.findViewById(R.id.scene_view));
                 assertTrue(activity.findViewById(R.id.script_editor) instanceof EditText);
+                LinearLayout workspace = activity.findViewById(R.id.workspace_layout);
+                int expectedOrientation = activity.getResources().getConfiguration().screenWidthDp
+                        >= 600 ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL;
+                assertEquals(expectedOrientation, workspace.getOrientation());
             });
         }
     }

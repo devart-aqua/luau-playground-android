@@ -6,8 +6,10 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -24,6 +26,7 @@ import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
+import android.widget.RippleDrawable;
 import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
@@ -47,6 +50,13 @@ import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 public final class MainActivity extends Activity {
+    private static final int WIDE_LAYOUT_BREAKPOINT_DP = 600;
+    private static final int COLOR_BACKGROUND = Color.rgb(10, 15, 22);
+    private static final int COLOR_SURFACE = Color.rgb(19, 28, 39);
+    private static final int COLOR_EDITOR = Color.rgb(14, 22, 31);
+    private static final int COLOR_ACCENT = Color.rgb(83, 216, 163);
+    private static final int COLOR_TEXT = Color.rgb(229, 237, 244);
+    private static final int COLOR_MUTED = Color.rgb(139, 157, 172);
     private static final int REQUEST_IMPORT = 100;
     private static final int REQUEST_EXPORT = 101;
     private static final int REQUEST_IMPORT_BUNDLE = 102;
@@ -150,8 +160,8 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().setStatusBarColor(Color.rgb(17, 24, 32));
-        getWindow().setNavigationBarColor(Color.rgb(17, 24, 32));
+        getWindow().setStatusBarColor(COLOR_BACKGROUND);
+        getWindow().setNavigationBarColor(COLOR_BACKGROUND);
         projects = new ProjectStore(this, DEFAULT_SOURCE);
         undoHistory = new UndoHistory(projects.getActiveScript());
         pendingRecovery = projects.recoverableDraft();
@@ -162,50 +172,55 @@ public final class MainActivity extends Activity {
     }
 
     private void buildInterface() {
-        int padding = dp(12);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(padding, padding, padding, padding);
-        root.setBackgroundColor(Color.rgb(17, 24, 32));
+        int outerPadding = dp(isWideLayout() ? 18 : 10);
+        root.setPadding(outerPadding, outerPadding, outerPadding, outerPadding);
+        root.setBackgroundColor(COLOR_BACKGROUND);
         if (Build.VERSION.SDK_INT >= 35) {
             root.setOnApplyWindowInsetsListener((view, insets) -> {
-                view.setPadding(padding,
-                        padding + insets.getSystemWindowInsetTop(),
-                        padding,
-                        padding + insets.getSystemWindowInsetBottom());
+                view.setPadding(outerPadding,
+                        outerPadding + insets.getSystemWindowInsetTop(),
+                        outerPadding,
+                        outerPadding + insets.getSystemWindowInsetBottom());
                 return insets;
             });
         }
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(4), 0, dp(4), dp(8));
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.ic_launcher);
         logo.setContentDescription("Luau Playground logo");
-        LinearLayout.LayoutParams logoLayout = new LinearLayout.LayoutParams(dp(36), dp(36));
-        logoLayout.setMargins(0, 0, dp(7), 0);
+        LinearLayout.LayoutParams logoLayout = new LinearLayout.LayoutParams(dp(40), dp(40));
+        logoLayout.setMargins(0, 0, dp(10), 0);
         header.addView(logo, logoLayout);
 
         projectTitle = new TextView(this);
-        projectTitle.setTextColor(Color.WHITE);
-        projectTitle.setTextSize(14);
+        projectTitle.setTextColor(COLOR_TEXT);
+        projectTitle.setTextSize(isWideLayout() ? 17 : 15);
         projectTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         projectTitle.setSingleLine(true);
         projectTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        projectTitle.setPadding(dp(2), 0, dp(8), 0);
         projectTitle.setOnClickListener(this::showProjectsMenu);
         header.addView(projectTitle, new LinearLayout.LayoutParams(0, dp(48), 1));
 
         runButton = actionButton("Run");
         runButton.setId(R.id.script_run);
         runButton.setOnClickListener(this::runScript);
-        header.addView(runButton, new LinearLayout.LayoutParams(dp(72), dp(42)));
-        Button moreButton = actionButton("More");
+        header.addView(runButton, new LinearLayout.LayoutParams(dp(78), dp(42)));
+        Button moreButton = smallButton("More");
         moreButton.setOnClickListener(this::showToolsMenu);
-        LinearLayout.LayoutParams moreParams = new LinearLayout.LayoutParams(dp(68), dp(42));
-        moreParams.setMargins(dp(4), 0, 0, 0);
+        LinearLayout.LayoutParams moreParams = new LinearLayout.LayoutParams(
+                dp(68), dp(40));
+        moreParams.setMargins(dp(7), 0, 0, 0);
         header.addView(moreButton, moreParams);
         root.addView(header);
 
+        LinearLayout editorPanel = createPanel();
+        LinearLayout previewPanel = createPanel();
         LinearLayout editorLabelRow = new LinearLayout(this);
         editorLabelRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView editorLabel = sectionLabel("SCRIPT");
@@ -232,12 +247,12 @@ public final class MainActivity extends Activity {
         examplesButton.setLayoutParams(examplesParams);
         examplesButton.setOnClickListener(this::showExamplesMenu);
         editorLabelRow.addView(examplesButton);
-        root.addView(editorLabelRow);
+        editorPanel.addView(editorLabelRow);
 
         LinearLayout editorRow = new LinearLayout(this);
-        editorRow.setBackgroundColor(Color.rgb(25, 35, 45));
+        editorRow.setBackground(roundedBackground(COLOR_EDITOR, dp(12)));
         lineNumbers = new TextView(this);
-        lineNumbers.setTextColor(Color.rgb(105, 126, 139));
+        lineNumbers.setTextColor(COLOR_MUTED);
         lineNumbers.setTextSize(14);
         lineNumbers.setTypeface(Typeface.MONOSPACE);
         lineNumbers.setGravity(Gravity.TOP | Gravity.RIGHT);
@@ -251,7 +266,7 @@ public final class MainActivity extends Activity {
         sourceEditor.setGravity(Gravity.TOP | Gravity.START);
         sourceEditor.setTextSize(14);
         sourceEditor.setTypeface(Typeface.MONOSPACE);
-        sourceEditor.setTextColor(Color.rgb(224, 231, 238));
+        sourceEditor.setTextColor(COLOR_TEXT);
         sourceEditor.setHintTextColor(Color.rgb(130, 145, 158));
         sourceEditor.setHint("Write Luau here");
         sourceEditor.setBackgroundColor(Color.TRANSPARENT);
@@ -298,9 +313,9 @@ public final class MainActivity extends Activity {
         });
         editorRow.addView(sourceEditor, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.MATCH_PARENT, 1));
-        root.addView(editorRow, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 3));
-        root.addView(suggestionsScroll, new LinearLayout.LayoutParams(
+        editorPanel.addView(editorRow, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
+        editorPanel.addView(suggestionsScroll, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(36)));
         updateLineNumbers();
         SyntaxHighlighter.apply(sourceEditor);
@@ -318,20 +333,22 @@ public final class MainActivity extends Activity {
                 LinearLayout.LayoutParams.WRAP_CONTENT, dp(30));
         clearParams.setMargins(dp(5), 0, 0, 0);
         outputLabelRow.addView(clearButton, clearParams);
-        root.addView(outputLabelRow);
+        previewPanel.addView(outputLabelRow);
 
         ScrollView outputScroll = new ScrollView(this);
-        outputScroll.setBackgroundColor(Color.rgb(25, 35, 45));
+        outputScroll.setBackground(roundedBackground(COLOR_EDITOR, dp(12)));
         outputView = new TextView(this);
         outputView.setId(R.id.script_output);
         outputView.setText("Ready. Scripts run locally in a restricted Luau VM.");
-        outputView.setTextColor(Color.rgb(173, 190, 204));
+        outputView.setTextColor(COLOR_MUTED);
         outputView.setTextSize(13);
         outputView.setTypeface(Typeface.MONOSPACE);
         outputView.setPadding(dp(10), dp(8), dp(10), dp(8));
         outputScroll.addView(outputView);
-        root.addView(outputScroll, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
+        LinearLayout.LayoutParams outputParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1);
+        outputParams.bottomMargin = dp(8);
+        previewPanel.addView(outputScroll, outputParams);
 
         LinearLayout previewTools = new LinearLayout(this);
         previewTools.setGravity(Gravity.CENTER_VERTICAL);
@@ -346,20 +363,41 @@ public final class MainActivity extends Activity {
         Button debugButton = smallButton("Debug");
         debugButton.setOnClickListener(this::showDebugMenu);
         previewTools.addView(debugButton);
-        root.addView(previewTools);
+        previewPanel.addView(previewTools);
         cubeView = new CubeSurfaceView(this);
         cubeView.setId(R.id.scene_view);
         cubeView.setOnPartSelectionListener(this::onPartSelected);
-        root.addView(cubeView, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 2));
+        cubeView.setBackground(roundedBackground(COLOR_EDITOR, dp(12)));
+        previewPanel.addView(cubeView, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, isWideLayout() ? 3 : 2));
         inspectorView = new TextView(this);
         inspectorView.setId(R.id.scene_inspector);
         inspectorView.setText("Tap a part to inspect it.");
-        inspectorView.setTextColor(Color.rgb(173, 190, 204));
+        inspectorView.setTextColor(COLOR_MUTED);
         inspectorView.setTextSize(12);
-        inspectorView.setPadding(0, dp(4), 0, dp(2));
+        inspectorView.setPadding(dp(8), dp(6), dp(8), dp(6));
         inspectorView.setOnClickListener(view -> editSelectedPart());
-        root.addView(inspectorView);
+        previewPanel.addView(inspectorView);
+
+        LinearLayout workspace = new LinearLayout(this);
+        workspace.setId(R.id.workspace_layout);
+        boolean wide = isWideLayout();
+        workspace.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams editorPanelParams = wide
+                ? new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.12f)
+                : new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.1f);
+        LinearLayout.LayoutParams previewPanelParams = wide
+                ? new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.88f)
+                : new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.0f);
+        if (wide) {
+            editorPanelParams.setMargins(0, 0, dp(10), 0);
+        } else {
+            editorPanelParams.setMargins(0, 0, 0, dp(8));
+        }
+        workspace.addView(editorPanel, editorPanelParams);
+        workspace.addView(previewPanel, previewPanelParams);
+        root.addView(workspace, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
         updateProjectTitle();
         setContentView(root);
         sourceEditor.setCursorListener(selection ->
@@ -369,30 +407,63 @@ public final class MainActivity extends Activity {
     private Button actionButton(String label) {
         Button button = new Button(this);
         button.setText(label);
-        button.setTextColor(Color.rgb(17, 24, 32));
-        button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
-                Color.rgb(83, 216, 163)));
+        button.setAllCaps(false);
+        button.setTextSize(14);
+        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        button.setTextColor(Color.rgb(7, 27, 22));
+        button.setBackground(rippleBackground(COLOR_ACCENT, dp(13)));
+        button.setElevation(dp(2));
         return button;
     }
 
     private Button smallButton(String label) {
         Button button = new Button(this);
         button.setText(label);
-        button.setTextSize(11);
-        button.setMinHeight(dp(30));
-        button.setMinimumHeight(dp(30));
-        button.setPadding(dp(8), 0, dp(8), 0);
+        button.setAllCaps(false);
+        button.setTextSize(12);
+        button.setTextColor(COLOR_TEXT);
+        button.setMinHeight(dp(34));
+        button.setMinimumHeight(dp(34));
+        button.setPadding(dp(10), 0, dp(10), 0);
+        button.setBackground(rippleBackground(COLOR_SURFACE, dp(10)));
         return button;
     }
 
     private TextView sectionLabel(String label) {
         TextView view = new TextView(this);
         view.setText(label);
-        view.setTextColor(Color.rgb(83, 216, 163));
-        view.setTextSize(11);
+        view.setTextColor(COLOR_ACCENT);
+        view.setTextSize(12);
         view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        view.setPadding(0, dp(8), 0, dp(4));
+        view.setPadding(dp(4), dp(7), 0, dp(5));
         return view;
+    }
+
+    private LinearLayout createPanel() {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(12), dp(4), dp(12), dp(10));
+        GradientDrawable background = roundedBackground(COLOR_SURFACE, dp(18));
+        background.setStroke(dp(1), Color.rgb(36, 50, 65));
+        panel.setBackground(background);
+        return panel;
+    }
+
+    private GradientDrawable roundedBackground(int color, int radius) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(color);
+        drawable.setCornerRadius(radius);
+        return drawable;
+    }
+
+    private android.graphics.drawable.Drawable rippleBackground(int color, int radius) {
+        GradientDrawable content = roundedBackground(color, radius);
+        return new RippleDrawable(ColorStateList.valueOf(Color.argb(42, 255, 255, 255)),
+                content, null);
+    }
+
+    private boolean isWideLayout() {
+        return getResources().getConfiguration().screenWidthDp >= WIDE_LAYOUT_BREAKPOINT_DP;
     }
 
     private void updateLineNumbers() {
