@@ -1247,8 +1247,9 @@ public final class MainActivity extends Activity {
                         insertion += "\n" + lineIndent + closer;
                     }
                     if (insertion.isEmpty()) return;
+                    String textToInsert = insertion;
                     editText(text, () -> {
-                        text.insert(changeStart + 1, insertion);
+                        text.insert(changeStart + 1, textToInsert);
                         setSelection(changeStart + 1 + innerIndent.length());
                     });
                 }
