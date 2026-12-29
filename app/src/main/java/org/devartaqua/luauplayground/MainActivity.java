@@ -1176,9 +1176,10 @@ public final class MainActivity extends Activity {
                             || !isClosingPair(oldNext) || text.charAt(changeStart + 1) != oldNext) {
                         return false;
                     }
+                    int editStart = changeStart;
                     editText(text, () -> {
-                        text.delete(changeStart, changeStart + 1);
-                        setSelection(changeStart + 1);
+                        text.delete(editStart, editStart + 1);
+                        setSelection(editStart + 1);
                     });
                     return true;
                 }
@@ -1191,9 +1192,10 @@ public final class MainActivity extends Activity {
                             || text.charAt(changeStart) != oldNext) {
                         return false;
                     }
+                    int editStart = changeStart;
                     editText(text, () -> {
-                        text.delete(changeStart, changeStart + 1);
-                        setSelection(changeStart);
+                        text.delete(editStart, editStart + 1);
+                        setSelection(editStart);
                     });
                     return true;
                 }
@@ -1205,9 +1207,10 @@ public final class MainActivity extends Activity {
                     }
                     char opening = text.charAt(changeStart);
                     if (!isOpeningPair(opening)) return false;
+                    int editStart = changeStart;
                     editText(text, () -> {
-                        text.insert(changeStart + 1, String.valueOf(closingPair(opening)));
-                        setSelection(changeStart + 1);
+                        text.insert(editStart + 1, String.valueOf(closingPair(opening)));
+                        setSelection(editStart + 1);
                     });
                     return true;
                 }
@@ -1218,12 +1221,13 @@ public final class MainActivity extends Activity {
                             || text.charAt(changeStart) != '\n') return;
 
                     String baseIndent = oldIndent;
+                    int newlineStart = changeStart;
                     if (oldPrevious == '{' && oldNext == '}') {
                         String braceIndent = baseIndent;
                         String indentUnit = indentUnit(braceIndent);
                         editText(text, () -> {
-                            text.insert(changeStart + 1, indentUnit + "\n" + braceIndent);
-                            setSelection(changeStart + 1 + indentUnit.length());
+                            text.insert(newlineStart + 1, indentUnit + "\n" + braceIndent);
+                            setSelection(newlineStart + 1 + indentUnit.length());
                         });
                         return;
                     }
@@ -1251,8 +1255,8 @@ public final class MainActivity extends Activity {
                     if (insertion.isEmpty()) return;
                     String textToInsert = insertion;
                     editText(text, () -> {
-                        text.insert(changeStart + 1, textToInsert);
-                        setSelection(changeStart + 1 + innerIndent.length());
+                        text.insert(newlineStart + 1, textToInsert);
+                        setSelection(newlineStart + 1 + innerIndent.length());
                     });
                 }
 
