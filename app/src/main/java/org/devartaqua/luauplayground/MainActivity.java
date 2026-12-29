@@ -1246,7 +1246,7 @@ public final class MainActivity extends Activity {
                         }
                     }
                     String lineIndent = baseIndent;
-                    String innerIndent = closer != null && !alreadyClosed
+                    String innerIndent = closer != null
                             ? lineIndent + indentUnit(lineIndent) : lineIndent;
                     String insertion = innerIndent;
                     if (closer != null && !alreadyClosed) {

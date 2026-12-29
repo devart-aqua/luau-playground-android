@@ -231,8 +231,9 @@ public final class PlaygroundSmokeTest {
                 editor.setSelection(forHeaderEnd);
                 editor.getText().insert(forHeaderEnd, "\n");
                 String editedExample = editor.getText().toString();
-                assertTrue(editedExample.contains("for i = 1, 3 do\n    \n"
-                        + "    local part = Instance.new(\"Part\")"));
+                assertTrue("Unexpected example after Enter: " + editedExample,
+                        editedExample.contains("for i = 1, 3 do\n    \n"
+                                + "    local part = Instance.new(\"Part\")"));
                 assertEquals(1, editedExample.split("(?m)^end$", -1).length - 1);
 
                 editor.setText("repeat -- loop comment");
