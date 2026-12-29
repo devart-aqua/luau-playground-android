@@ -3,4 +3,6 @@
     <item name="script_output" type="id" />
     <item name="script_run" type="id" />
     <item name="scene_view" type="id" />
+    <item name="editor_suggestions" type="id" />
+    <item name="scene_inspector" type="id" />
 </resources>

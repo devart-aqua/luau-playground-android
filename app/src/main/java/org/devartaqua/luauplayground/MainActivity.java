@@ -20,6 +20,7 @@ import android.view.View;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
@@ -95,6 +96,11 @@ public final class MainActivity extends Activity {
             "part.Size", "part.Color", "part:Destroy()", "print()", "local", "function",
             "for i = 1, 3 do\n    \nend"
     };
+    private static final String[] LIVE_SUGGESTIONS = {
+            "table", "tonumber", "tostring", "true", "type", "typeof", "Instance.new(\"Part\")",
+            "Vector3.new(x, y, z)", "CFrame.new(x, y, z)", "Color3.fromRGB(r, g, b)",
+            "workspace:GetChildren()", "workspace:GetDescendants()", "print()"
+    };
 
     private final ExecutorService runner = Executors.newSingleThreadExecutor();
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -105,6 +111,7 @@ public final class MainActivity extends Activity {
     private TextView projectTitle;
     private TextView outputView;
     private TextView inspectorView;
+    private LinearLayout suggestionsRow;
     private CubeSurfaceView cubeView;
     private Button runButton;
     private boolean loadingProject;
@@ -256,6 +263,13 @@ public final class MainActivity extends Activity {
         sourceEditor.setSingleLine(false);
         sourceEditor.setText(projects.getActiveScript());
         sourceEditor.setOnScrollListener(() -> lineNumbers.scrollTo(0, sourceEditor.getScrollY()));
+        HorizontalScrollView suggestionsScroll = new HorizontalScrollView(this);
+        suggestionsScroll.setId(R.id.editor_suggestions);
+        suggestionsScroll.setHorizontalScrollBarEnabled(false);
+        suggestionsRow = new LinearLayout(this);
+        suggestionsRow.setGravity(Gravity.CENTER_VERTICAL);
+        suggestionsScroll.addView(suggestionsRow);
+        suggestionsScroll.setVisibility(View.GONE);
         sourceEditor.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence text, int start, int count, int after) {
@@ -267,6 +281,7 @@ public final class MainActivity extends Activity {
             @Override
             public void onTextChanged(CharSequence text, int start, int before, int count) {
                 updateLineNumbers();
+                updateLiveSuggestions(text, sourceEditor.getSelectionStart());
                 if (!loadingProject) {
                     projects.saveRecoveryDraft(text.toString());
                     handler.removeCallbacks(savePendingScript);
@@ -285,6 +300,8 @@ public final class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, 1));
         root.addView(editorRow, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 3));
+        root.addView(suggestionsScroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(36)));
         updateLineNumbers();
         SyntaxHighlighter.apply(sourceEditor);
 
@@ -336,6 +353,7 @@ public final class MainActivity extends Activity {
         root.addView(cubeView, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 2));
         inspectorView = new TextView(this);
+        inspectorView.setId(R.id.scene_inspector);
         inspectorView.setText("Tap a part to inspect it.");
         inspectorView.setTextColor(Color.rgb(173, 190, 204));
         inspectorView.setTextSize(12);
@@ -344,6 +362,8 @@ public final class MainActivity extends Activity {
         root.addView(inspectorView);
         updateProjectTitle();
         setContentView(root);
+        sourceEditor.setCursorListener(selection ->
+                updateLiveSuggestions(sourceEditor.getText(), selection));
     }
 
     private Button actionButton(String label) {
@@ -526,21 +546,62 @@ public final class MainActivity extends Activity {
         PopupMenu menu = new PopupMenu(this, anchor);
         for (String completion : COMPLETIONS) {
             menu.getMenu().add(completion).setOnMenuItemClickListener(item -> {
-                int start = sourceEditor.getSelectionStart();
-                int end = sourceEditor.getSelectionEnd();
-                int tokenStart = start;
-                String text = sourceEditor.getText().toString();
-                while (tokenStart > 0 && (Character.isLetterOrDigit(text.charAt(tokenStart - 1))
-                        || text.charAt(tokenStart - 1) == '_' || text.charAt(tokenStart - 1) == '.')) {
-                    tokenStart--;
-                }
-                sourceEditor.getText().replace(tokenStart, Math.max(start, end), completion);
-                sourceEditor.setSelection(tokenStart + completion.length());
-                sourceEditor.requestFocus();
+                applyCompletion(completion);
                 return true;
             });
         }
         menu.show();
+    }
+
+    private void updateLiveSuggestions(CharSequence text, int selection) {
+        if (suggestionsRow == null) return;
+        suggestionsRow.removeAllViews();
+        if (selection < 0 || selection > text.length()) {
+            findViewById(R.id.editor_suggestions).setVisibility(View.GONE);
+            return;
+        }
+        int tokenStart = selection;
+        while (tokenStart > 0 && isCompletionCharacter(text.charAt(tokenStart - 1))) {
+            tokenStart--;
+        }
+        String prefix = text.subSequence(tokenStart, selection).toString();
+        if (prefix.isEmpty()) {
+            findViewById(R.id.editor_suggestions).setVisibility(View.GONE);
+            return;
+        }
+        int shown = 0;
+        for (String suggestion : LIVE_SUGGESTIONS) {
+            if (!suggestion.startsWith(prefix)) continue;
+            Button button = smallButton(suggestion);
+            button.setSingleLine(true);
+            button.setTransformationMethod(null);
+            button.setTypeface(Typeface.MONOSPACE);
+            button.setOnClickListener(view -> applyCompletion(suggestion));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(30));
+            params.setMargins(0, 0, dp(5), 0);
+            suggestionsRow.addView(button, params);
+            if (++shown == 8) break;
+        }
+        findViewById(R.id.editor_suggestions).setVisibility(
+                shown == 0 ? View.GONE : View.VISIBLE);
+    }
+
+    private static boolean isCompletionCharacter(char value) {
+        return Character.isLetterOrDigit(value) || value == '_' || value == '.';
+    }
+
+    private void applyCompletion(String completion) {
+        int start = sourceEditor.getSelectionStart();
+        int end = sourceEditor.getSelectionEnd();
+        int tokenStart = start;
+        String text = sourceEditor.getText().toString();
+        while (tokenStart > 0 && isCompletionCharacter(text.charAt(tokenStart - 1))) {
+            tokenStart--;
+        }
+        sourceEditor.getText().replace(tokenStart, Math.max(start, end), completion);
+        sourceEditor.setSelection(tokenStart + completion.length());
+        sourceEditor.requestFocus();
     }
 
     private void restoreHistory(String source) {
@@ -727,11 +788,11 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void onPartSelected(int index) {
-        selectedPart = index;
-        cubeView.setSelectedIndex(index);
+    void onPartSelected(int index) {
+        selectedPart = index >= 0 && index < currentScene.length / 13 ? index : -1;
+        cubeView.setSelectedIndex(selectedPart);
         updateInspector();
-        if (index >= 0) editSelectedPart();
+        if (selectedPart >= 0) editSelectedPart();
     }
 
     private void updateInspector() {
@@ -742,7 +803,7 @@ public final class MainActivity extends Activity {
         }
         int offset = selectedPart * 13;
         inspectorView.setText(String.format(java.util.Locale.US,
-                "Part %d  Position (%.1f, %.1f, %.1f)  Size (%.1f, %.1f, %.1f)  Color #%.2X%.2X%.2X · tap to edit",
+                "Part %d  Position (%.1f, %.1f, %.1f)  Size (%.1f, %.1f, %.1f)  Color #%02X%02X%02X · tap to edit",
                 selectedPart + 1,
                 currentScene[offset], currentScene[offset + 1], currentScene[offset + 2],
                 currentScene[offset + 3], currentScene[offset + 4], currentScene[offset + 5],
@@ -973,14 +1034,76 @@ public final class MainActivity extends Activity {
     }
 
     private static final class LineNumberEditText extends EditText {
+        interface CursorListener {
+            void onSelectionChanged(int selection);
+        }
+
         private Runnable scrollListener;
+        private CursorListener cursorListener;
 
         LineNumberEditText(Context context) {
             super(context);
+            addTextChangedListener(new TextWatcher() {
+                private int changeStart;
+                private int removed;
+                private int added;
+                private boolean adjusting;
+
+                @Override
+                public void beforeTextChanged(CharSequence text, int start, int count, int after) {
+                    changeStart = start;
+                    removed = count;
+                    added = after;
+                }
+
+                @Override
+                public void onTextChanged(CharSequence text, int start, int before, int count) {
+                }
+
+                @Override
+                public void afterTextChanged(android.text.Editable text) {
+                    if (adjusting || removed != 0 || added != 1 || changeStart >= text.length()
+                            || text.charAt(changeStart) != '\n') return;
+                    int lineStart = changeStart - 1;
+                    while (lineStart >= 0 && text.charAt(lineStart) != '\n') lineStart--;
+                    lineStart++;
+                    int contentStart = lineStart;
+                    while (contentStart < changeStart
+                            && (text.charAt(contentStart) == ' '
+                            || text.charAt(contentStart) == '\t')) contentStart++;
+                    String indent = text.subSequence(lineStart, contentStart).toString();
+                    String previousLine = text.subSequence(contentStart, changeStart)
+                            .toString().trim();
+                    if (opensBlock(previousLine)) indent += "    ";
+                    if (indent.isEmpty()) return;
+                    adjusting = true;
+                    text.insert(changeStart + 1, indent);
+                    int cursor = getSelectionStart();
+                    if (cursor == changeStart + 1) setSelection(cursor + indent.length());
+                    adjusting = false;
+                }
+
+                private boolean opensBlock(String line) {
+                    return line.endsWith(" then") || line.endsWith(" do")
+                            || line.equals("repeat") || line.equals("else")
+                            || line.startsWith("function ")
+                            || line.startsWith("local function ");
+                }
+            });
         }
 
         void setOnScrollListener(Runnable listener) {
             scrollListener = listener;
+        }
+
+        void setCursorListener(CursorListener listener) {
+            cursorListener = listener;
+        }
+
+        @Override
+        protected void onSelectionChanged(int selectionStart, int selectionEnd) {
+            super.onSelectionChanged(selectionStart, selectionEnd);
+            if (cursorListener != null) cursorListener.onSelectionChanged(selectionStart);
         }
 
         @Override

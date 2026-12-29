@@ -1,6 +1,7 @@
 package org.devartaqua.luauplayground;
 
 import android.os.SystemClock;
+import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.TextView;
@@ -24,8 +25,9 @@ import static org.junit.Assert.fail;
 @RunWith(AndroidJUnit4.class)
 public final class PlaygroundSmokeTest {
     @Test
-    public void testRunScriptUpdatesSceneAndOutput() {
+    public void testRunScriptUpdatesSceneAndPartSelection() {
         AtomicReference<String> outputText = new AtomicReference<>("");
+        AtomicReference<String> inspectorText = new AtomicReference<>("");
         AtomicInteger partCount = new AtomicInteger();
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             scenario.onActivity(activity -> {
@@ -46,9 +48,16 @@ public final class PlaygroundSmokeTest {
                     CubeSurfaceView scene = activity.findViewById(R.id.scene_view);
                     outputText.set(output.getText().toString());
                     partCount.set(scene.getPartCount());
+                    if (partCount.get() == 1 && outputText.get().contains("device-smoke-ok")
+                            && inspectorText.get().isEmpty()) {
+                        activity.onPartSelected(0);
+                        inspectorText.set(((TextView) activity.findViewById(R.id.scene_inspector))
+                                .getText().toString());
+                    }
                 });
                 if (outputText.get().contains("device-smoke-ok") && partCount.get() == 1) {
                     assertEquals(1, partCount.get());
+                    assertTrue(inspectorText.get().startsWith("Part 1"));
                     return;
                 }
                 SystemClock.sleep(100);
@@ -65,6 +74,24 @@ public final class PlaygroundSmokeTest {
                 assertNotNull(activity.findViewById(R.id.script_editor));
                 assertNotNull(activity.findViewById(R.id.scene_view));
                 assertTrue(activity.findViewById(R.id.script_editor) instanceof EditText);
+            });
+        }
+    }
+
+    @Test
+    public void testEditorIndentSuggestionsAndPartSelection() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(activity -> {
+                EditText editor = activity.findViewById(R.id.script_editor);
+                editor.setText("");
+                editor.getText().insert(0, "if true then");
+                editor.getText().insert(editor.length(), "\n");
+                assertEquals("if true then\n    ", editor.getText().toString());
+
+                editor.setText("local meme = t");
+                editor.setSelection(editor.length());
+                assertEquals(View.VISIBLE,
+                        activity.findViewById(R.id.editor_suggestions).getVisibility());
             });
         }
     }

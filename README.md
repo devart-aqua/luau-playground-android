@@ -48,8 +48,9 @@ not implemented.
 Scripts are saved locally as multiple named projects with debounced recovery
 drafts. The project menu supports create, rename, duplicate, delete, single
 script import/export, and bounded ZIP bundle import/export. The editor includes
-syntax colors, line numbers, undo/redo, API insertion suggestions, runnable
-examples, and output copy/clear controls. Runtime errors navigate to their
+syntax colors, line numbers, smart indentation, live Luau suggestions,
+undo/redo, API insertion suggestions, runnable examples, and output copy/clear
+controls. Runtime errors navigate to their
 reported source line. Toggle a breakpoint at the cursor and choose **Run to
 breakpoint** from **Debug**. **Step** replays from the start to the next line;
 it is not a state-preserving debugger.
