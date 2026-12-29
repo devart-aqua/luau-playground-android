@@ -1,5 +1,7 @@
 package org.devartaqua.luauplayground;
 
+import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.os.SystemClock;
 import android.view.View;
 import android.widget.LinearLayout;
@@ -66,6 +68,66 @@ public final class PlaygroundSmokeTest {
         }
         fail("Luau script did not update the scene. Output: " + outputText.get()
                 + " parts=" + partCount.get());
+    }
+
+    @Test
+    public void testThreeDimensionalPreviewActuallyRendersScene() {
+        AtomicInteger partCount = new AtomicInteger();
+        AtomicInteger sceneX = new AtomicInteger();
+        AtomicInteger sceneY = new AtomicInteger();
+        AtomicInteger sceneWidth = new AtomicInteger();
+        AtomicInteger sceneHeight = new AtomicInteger();
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(activity -> {
+                EditText editor = activity.findViewById(R.id.script_editor);
+                editor.setText("local part = Instance.new('Part')\n"
+                        + "part.Position = Vector3.new(0, 0, 0)\n"
+                        + "part.Parent = workspace\n");
+                activity.findViewById(R.id.script_run).performClick();
+            });
+
+            long deadline = System.currentTimeMillis() + 15000;
+            while (System.currentTimeMillis() < deadline) {
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+                scenario.onActivity(activity -> {
+                    CubeSurfaceView scene = activity.findViewById(R.id.scene_view);
+                    partCount.set(scene.getPartCount());
+                    int[] location = new int[2];
+                    scene.getLocationOnScreen(location);
+                    sceneX.set(location[0]);
+                    sceneY.set(location[1]);
+                    sceneWidth.set(scene.getWidth());
+                    sceneHeight.set(scene.getHeight());
+                });
+                if (partCount.get() == 1 && sceneWidth.get() > 0 && sceneHeight.get() > 0) {
+                    break;
+                }
+                SystemClock.sleep(100);
+            }
+            assertEquals(1, partCount.get());
+            assertTrue(sceneWidth.get() > 0 && sceneHeight.get() > 0);
+            SystemClock.sleep(500);
+            Bitmap screen = InstrumentationRegistry.getInstrumentation()
+                    .getUiAutomation().takeScreenshot();
+            assertNotNull(screen);
+            int visibleScenePixels = 0;
+            int left = Math.max(0, sceneX.get() + sceneWidth.get() / 20);
+            int top = Math.max(0, sceneY.get() + sceneHeight.get() / 20);
+            int right = Math.min(screen.getWidth(), sceneX.get() + sceneWidth.get() * 19 / 20);
+            int bottom = Math.min(screen.getHeight(), sceneY.get() + sceneHeight.get() * 19 / 20);
+            for (int y = top; y < bottom; y += 2) {
+                for (int x = left; x < right; x += 2) {
+                    int pixel = screen.getPixel(x, y);
+                    if (Color.red(pixel) > 40 || Color.green(pixel) > 48
+                            || Color.blue(pixel) > 60) {
+                        visibleScenePixels++;
+                    }
+                }
+            }
+            screen.recycle();
+            assertTrue("3D preview remained blank; colored scene pixels="
+                    + visibleScenePixels, visibleScenePixels > 20);
+        }
     }
 
     @Test

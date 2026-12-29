@@ -26,7 +26,9 @@ final class CubeSurfaceView extends GLSurfaceView {
 
     CubeSurfaceView(Context context) {
         super(context);
+        setEGLConfigChooser(8, 8, 8, 8, 16, 0);
         setEGLContextClientVersion(2);
+        setZOrderMediaOverlay(true);
         renderer = new CubeRenderer();
         setRenderer(renderer);
         setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);
